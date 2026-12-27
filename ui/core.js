@@ -59,9 +59,9 @@ const Host = (() => {
     return this_;
   }
 
-  const fromUrl = new URLSearchParams(location.search).get('k');
+  const fromUrl = new URLSearchParams(location.search).get('k'), isBack = new URLSearchParams(location.search).has('back');
   if (fromUrl) { sessionStorage.setItem('k', fromUrl); history.replaceState(null, '', '/'); }
-  const token = sessionStorage.getItem('k') || '';
+  const token = sessionStorage.getItem('k') || '', back = isBack;
   const api = (path, o = {}) => fetch('/api/' + path, { ...o, headers: { 'X-Trine-Token': token, ...o.headers } });
   const stream = async (path, headers, body, signal, onText) => {
     const id = jobId();
@@ -83,6 +83,9 @@ const Host = (() => {
   };
   return {
     kind: 'desktop',
+    /** This page has no window. It only answers the phone. */
+    back,
+    linkStay: on => api('link/stay', { method: 'POST', body: on ? '1' : '0' }),
     async get(n) { const r = await api('data/' + n); return r.ok ? r.text() : null; },
     async put(n, t) { const r = await api('data/' + n, { method: 'PUT', body: t }); if (!r.ok) throw new Error('Could not save: ' + await r.text()); },
     async del(n) { await api('data/' + n, { method: 'DELETE' }); },
@@ -646,6 +649,8 @@ async function seal(code, obj, aad) { const iv = crypto.getRandomValues(new Uint
 async function unseal(code, text, aad) { const [iv, d] = text.trim().split('.'); return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(iv), additionalData: enc.encode(aad) }, await linkKey(code), fromB64(d)))); }
 
 /** Phone side: one request, a stream of encrypted lines back. */
+/** The computer connects to this phone by itself, so the old way does not have to be tried. */
+let dialed = false;
 async function linkCall(link, msg, { signal, onLine } = {}) {
   const id = crypto.randomUUID(), body = await seal(link.code, { ...msg, id, t: Date.now() }, 'q');
   let seq = 0, last = null, chain = Promise.resolve();
@@ -654,9 +659,9 @@ async function linkCall(link, msg, { signal, onLine } = {}) {
   const direct = () => Host.request({ url: `http://${link.address}/link`, headers: { 'content-type': 'text/plain' }, body, signal, onText: read });
   try {
     if (!Host.link || link.direct) r = await direct();
-    else try { r = await Host.link.request(link.id || '', body, { signal, onText: read }); }
-    catch (e) { if (e.name === 'AbortError' || seq || !link.address) throw e; r = await direct(); if (r.status === 200) link.direct = true; }     // an older Trine on the computer
-  } catch (e) { if (e.name === 'AbortError') throw e; link.direct = false; throw new ProviderError('Your PC could not be reached. Check that Trine is open there and both are on the same Wi-Fi.', 'down'); }
+    else try { r = await Host.link.request(link.id || '', body, { signal, onText: read }); dialed = true; }
+    catch (e) { if (e.name === 'AbortError' || seq || !link.address || dialed) throw e; r = await direct(); if (r.status === 200) link.direct = true; }     // an older Trine on the computer
+  } catch (e) { if (e.name === 'AbortError') throw e; link.direct = false; throw new ProviderError('Your computer does not answer. Open Trine there, and check that both are on the same Wi-Fi.', 'down'); }
   await chain;
   if (r.status !== 200 || !last?.end) throw new ProviderError(seq ? 'The link to your PC was interrupted.' : 'Your PC did not accept the link. Check the code.', 'down');
   if (last.err) throw new ProviderError(last.err.message, last.err.kind);
@@ -691,7 +696,7 @@ async function linkOpen(code, id, body) {
    A small note on GitHub says what the newest version is. It counts only with
    the signature of the key that also signs the Android app, so nobody else can
    offer an update, even with access to the page. */
-const VERSION = '4.3', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const VERSION = '4.4', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
 const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function readNote(text, key = UPDATE_KEY) {

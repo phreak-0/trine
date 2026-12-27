@@ -23,6 +23,7 @@ const INDEX: &str = include_str!("../../ui/index.html");
 const CSS: &str = include_str!("../../ui/app.css");
 const CORE: &str = include_str!("../../ui/core.js");
 const SKILLS: &str = include_str!("../../ui/skills.js");
+const WORKER: &str = include_str!("../../ui/worker.js");
 const APP: &str = include_str!("../../ui/app.js");
 const SETUP: &str = include_str!("../../ui/setup.sh");
 const FONT: &[u8] = include_bytes!("../../ui/text.woff");
@@ -36,6 +37,7 @@ const LINK_PORT: u16 = 47616;
 const PHONE_PORT: u16 = 47617;
 const LINK_BODY: usize = 24 * 1024 * 1024;
 const LINK_WAITING: usize = 16;
+const BACK_IDLE: Duration = Duration::from_secs(90);
 
 struct State {
     token: String,
@@ -49,6 +51,8 @@ struct State {
     local_starting: Mutex<()>,
     /// The user allows a linked phone to use this computer.
     control: AtomicBool,
+    /// A page without a window runs, for the phone.
+    back: AtomicBool,
 }
 
 /// Mailbox between a linked phone and the app window. Messages are encrypted
@@ -65,6 +69,9 @@ struct Link {
     phones: Mutex<Vec<IpAddr>>,
     arrived: Condvar,
     replies: Mutex<HashMap<String, TcpStream>>,
+    /// The phone may still reach this computer when the window is closed.
+    stay: AtomicBool,
+    used: Mutex<Option<Instant>>,
 }
 
 fn main() {
@@ -114,6 +121,7 @@ fn main() {
         local: Mutex::new(None),
         local_starting: Mutex::new(()),
         control: AtomicBool::new(false),
+        back: AtomicBool::new(false),
     });
     clear_tmp(&state.dir);
     let _ = write_private(&state.dir.join("session"), format!("{port}\n{}", state.token).as_bytes());
@@ -141,16 +149,32 @@ fn main() {
     }
 }
 
-/// Exit shortly after the last window closes.
+/// Exit shortly after the last window closes. For a linked phone this program goes on, without a page and without work.
 fn quit_when_closed(s: Arc<State>) {
     let mut empty_since: Option<Instant> = None;
+    let (mut resting, mut told) = (false, false);
     loop {
         thread::sleep(Duration::from_secs(1));
         if !s.seen_window.load(Ordering::SeqCst) || s.windows.load(Ordering::SeqCst) > 0 {
             empty_since = None;
+            resting = false;
             continue;
         }
         if empty_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(6) {
+            let stays = s.link.on.load(Ordering::SeqCst) && s.link.stay.load(Ordering::SeqCst);
+            if stays && (resting || app_browser().is_some()) {
+                if !resting {
+                    for (_, job) in s.jobs.lock().unwrap().drain() {
+                        let _ = job.lock().unwrap().kill();
+                    }
+                    local_stop(&s);
+                }
+                if !told {
+                    tell("Trine still answers your phone", "To change that, open Trine, then Settings, Your phone.");
+                }
+                (resting, told) = (true, true);
+                continue;
+            }
             for (_, job) in s.jobs.lock().unwrap().drain() {
                 let _ = job.lock().unwrap().kill();
             }
@@ -269,6 +293,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             "/app.css" => Some((CSS, "text/css; charset=utf-8")),
             "/core.js" => Some((CORE, "text/javascript; charset=utf-8")),
             "/skills.js" => Some((SKILLS, "text/javascript; charset=utf-8")),
+            "/worker.js" => Some((WORKER, "text/javascript; charset=utf-8")),
             "/app.js" => Some((APP, "text/javascript; charset=utf-8")),
             "/icon.svg" => Some((ICON, "image/svg+xml")),
             _ => None,
@@ -330,6 +355,10 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             Ok(address) => reply(&stream, "200 OK", text, address.as_bytes()),
             Err(e) => reply(&stream, "500 Internal Server Error", text, e.to_string().as_bytes()),
         },
+        ("POST", "/api/link/stay") => {
+            s.link.stay.store(req.body == b"1", Ordering::SeqCst);
+            reply(&stream, "200 OK", text, b"")
+        }
         ("POST", "/api/link/off") => {
             s.link.on.store(false, Ordering::SeqCst);
             s.link.replies.lock().unwrap().clear();
@@ -345,9 +374,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
         ("POST", "/api/tell") => {
             let body = String::from_utf8_lossy(&req.body).to_string();
             let (title, more) = body.split_once('\n').unwrap_or((&body, ""));
-            let mut c = Command::new("notify-send");
-            c.args(["-a", "Trine", "-i", "trine", "--", title, more]);
-            spawn_detached(c);
+            tell(title, more);
             reply(&stream, "200 OK", text, b"")
         }
         ("GET", "/api/link/next") => link_next(&stream, s),
@@ -741,6 +768,7 @@ fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
     stream.set_write_timeout(Some(Duration::from_secs(15)))?;
     let req = read_request(&stream, LINK_BODY)?;
     let mut replies = s.link.replies.lock().unwrap();
+    replies.retain(|_, c| !hung_up(c));
     if req.method != "POST" || req.path != "/link" || replies.len() >= LINK_WAITING {
         drop(replies);
         return reply(&stream, "404 Not Found", "text/plain", b"");
@@ -748,14 +776,86 @@ fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
     let id = random_token();
     replies.insert(id.clone(), stream);
     drop(replies);
-    s.link.inbox.lock().unwrap().push_back((id, req.body));
+    *s.link.used.lock().unwrap() = Some(Instant::now());
+    s.link.inbox.lock().unwrap().push_back((id.clone(), req.body));
     s.link.arrived.notify_one();
+    // A window that was just closed still counts for a moment.
+    for _ in 0..20 {
+        if s.windows.load(Ordering::SeqCst) == 0 {
+            open_back(s);
+            break;
+        }
+        thread::sleep(Duration::from_millis(200));
+        if !s.link.inbox.lock().unwrap().iter().any(|m| m.0 == id) {
+            break;
+        }
+    }
     Ok(())
+}
+
+fn hung_up(c: &TcpStream) -> bool {
+    let _ = c.set_nonblocking(true);
+    let gone = match c.peek(&mut [0]) {
+        Ok(n) => n == 0,
+        Err(e) => e.kind() != io::ErrorKind::WouldBlock,
+    };
+    let _ = c.set_nonblocking(false);
+    gone
+}
+
+/// The page that answers the phone, without a window. It ends when the phone is done or a real window opens.
+fn open_back(s: &Arc<State>) {
+    if !s.link.stay.load(Ordering::SeqCst) || s.back.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let s = s.clone();
+    thread::spawn(move || {
+        if let Some(b) = app_browser() {
+            let mut c = Command::new(b);
+            c.arg("--headless=new").arg(format!("--user-data-dir={}", s.dir.join("back").display()));
+            c.args(["--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--disable-background-networking", "--disable-gpu", "--mute-audio"]);
+            c.arg(format!("http://127.0.0.1:{}/?k={}&back=1", s.port, s.token));
+            hide_console(&mut c);
+            if let Ok(mut child) = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+                let mut both = 0;
+                while matches!(child.try_wait(), Ok(None)) {
+                    thread::sleep(Duration::from_secs(1));
+                    both = if s.windows.load(Ordering::SeqCst) > 1 { both + 1 } else { 0 };
+                    let idle = s.link.used.lock().unwrap().is_none_or(|t| t.elapsed() > BACK_IDLE);
+                    let done = idle && s.link.replies.lock().unwrap().values().all(hung_up);
+                    if both > 3 || done || !s.link.on.load(Ordering::SeqCst) || !s.link.stay.load(Ordering::SeqCst) {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                }
+            }
+        }
+        // Its last connection is noticed within two seconds.
+        thread::sleep(Duration::from_millis(2500));
+        s.back.store(false, Ordering::SeqCst);
+        if s.windows.load(Ordering::SeqCst) == 0 && !s.link.inbox.lock().unwrap().is_empty() {
+            open_back(&s);
+        }
+    });
+}
+
+/// A message from the system.
+fn tell(title: &str, more: &str) {
+    let mut c = Command::new("notify-send");
+    c.args(["-a", "Trine", "-i", "trine", "--", title, more]);
+    spawn_detached(c);
 }
 
 fn link_next(mut stream: &TcpStream, s: &Arc<State>) -> io::Result<()> {
     let inbox = s.link.inbox.lock().unwrap();
     let (mut inbox, _) = s.link.arrived.wait_timeout_while(inbox, Duration::from_secs(20), |q| q.is_empty()).unwrap();
+    // A window that was closed must not take a message with it.
+    if hung_up(stream) {
+        drop(inbox);
+        s.link.arrived.notify_one();
+        return Ok(());
+    }
     let item = inbox.pop_front();
     drop(inbox);
     let Some((id, body)) = item else {

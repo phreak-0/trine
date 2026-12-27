@@ -39,3 +39,5 @@ func engineFile() string            { return filepath.Join(engineDir(), "llama-s
 func missingRuntime(*exec.Cmd) bool { return false }
 func memoryMB() uint64              { return 16000 }
 func freeSpace(string) int64        { return 1 << 40 }
+
+func tell(title, more string) {}

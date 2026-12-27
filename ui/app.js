@@ -1111,6 +1111,7 @@ let linkAt = '', serving = false, canShortcut = false;
 async function linkServe() {
   if (Host.kind !== 'desktop') return;
   if (!S.link.on) { linkAt = ''; return Host.linkOff(); }
+  Host.linkStay?.(S.link.stay !== false).catch(() => {});
   try { if (!S.link.id) { S.link.id = newId(); saveS(); } linkAt = await Host.linkOn(S.link.id); delete status.link; } catch (e) { status.link = 'The link could not start: ' + e.message; return; }
   if (!serving) linkLoop();
 }
@@ -1123,6 +1124,7 @@ async function linkLoop() {
 let pairing = null, pairNo = 0, pairRest = 0;
 async function pairAnswer(m) {
   const end = o => Host.linkSend(m.id, JSON.stringify(o) + '\n', true, true); let q; try { q = JSON.parse(m.body); } catch { return end({}); }
+  if (Host.back) { Host.tell('A phone wants to connect', 'Open Trine to allow it.'); return end({ err: 'Open Trine on your computer first, then try again.' }); }
   if (q.pair === 1) {
     if (Date.now() < pairRest || pairing?.used && Date.now() - pairing.at < 60000) return end({ err: 'Your computer is busy with another question. Try again in a minute.' });
     const k = await pairKeys(); pairing = { at: Date.now(), print: String(q.print), k }; return end({ open: toB64(k.open), once: toB64(k.once) });
@@ -1362,7 +1364,7 @@ async function checkUpdate(asked) {
   drawUpdate(); if (asked && update) updateCard(); return update;
 }
 /** Once a day, some time after the start, and never while the battery is low. */
-function updateLater() { setTimeout(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 72e6) checkUpdate(); }, 8000); setInterval(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 864e5) checkUpdate(); }, 36e5); }
+function updateLater() { if (Host.back) return; setTimeout(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 72e6) checkUpdate(); }, 8000); setInterval(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 864e5) checkUpdate(); }, 36e5); }
 async function updateCard() {
   if (!update) return; const n = update, kind = await Host.updateKind().catch(() => ''), f = n.files?.[kind], bar = el('div.meter', { hidden: true }, el('i')), text = el('p.quiet', {}, f ? `${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB from GitHub. Your chats and settings stay.` : 'This copy cannot replace itself. Get the new one from GitHub.'), row = el('div.row-btns');
   const stop = new AbortController(), fail = m => { text.textContent = m; bar.hidden = true; updating = null; drawUpdate(); row.replaceChildren(btn('Later', closeLayer), btn('Try again', go, '.main')); };
@@ -1388,15 +1390,23 @@ async function controlServe() {
 }
 /** Shown on the computer for as long as the phone uses it. */
 function usedNow() {
-  usedAt = Date.now(); if (usedBar) return;
+  usedAt = Date.now(); if (usedBar) return; if (Host.back || document.hidden) Host.tell('Your phone is using this computer', 'To stop it, open Trine, then Settings, Your phone.');
   usedBar = el('div', { id: 'used', role: 'status' }, icon('phone'), el('span', {}, 'Your phone is using this computer'), el('button', { type: 'button', onclick: () => { S.link.control = false; saveS(); controlServe(); drawPane(); usedBar.remove(); usedBar = null; toast('Stopped. Turn it on again under Settings, Your phone'); } }, 'Stop')); document.body.append(usedBar);
   const t = setInterval(() => { if (Date.now() - usedAt > 8000 || !usedBar) { clearInterval(t); usedBar?.remove(); usedBar = null; } }, 1000);
 }
 const bytes64 = async b => toB64(new Uint8Array(await b.arrayBuffer()));
+let shotWorker = null, shotNo = 0; const shotWait = new Map();
+/** Makes the picture small in a worker, which stays quick while this window is behind others. */
+function toJpeg(raw, w, q) {
+  if (!shotWorker) {
+    shotWorker = new Worker('worker.js'); shotWorker.onmessage = ({ data: d }) => { const p = shotWait.get(d.id); shotWait.delete(d.id); if (p) d.err ? p[1](new Error(d.err)) : p[0](d); };
+    shotWorker.onerror = () => { for (const p of shotWait.values()) p[1](new Error('The picture of the screen could not be made.')); shotWait.clear(); shotWorker = null; };
+  }
+  return new Promise((ok, no) => { const id = ++shotNo; shotWait.set(id, [ok, no]); shotWorker.postMessage({ id, raw, w, q }, [raw]); });
+}
 async function screenShot(n, w, q, have, bare) {
-  const raw = await (await Host.pc('screen', n + (bare ? ' bare' : ''))).blob(), b = await createImageBitmap(new Blob([raw], { type: 'image/bmp' })), k = Math.min(1, w / b.width), c = new OffscreenCanvas(Math.round(b.width * k), Math.round(b.height * k)), x = c.getContext('2d');
-  x.imageSmoothingQuality = 'medium'; x.drawImage(b, 0, 0, c.width, c.height); b.close(); const img = await bytes64(await c.convertToBlob({ type: 'image/jpeg', quality: q }));
-  let h = img.length; for (let i = 0; i < img.length; i += 7) h = (h * 31 + img.charCodeAt(i)) | 0; const tag = String(h); return tag === have ? { tag } : { img, w: c.width, h: c.height, tag };
+  const c = await toJpeg(await (await Host.pc('screen', n + (bare ? ' bare' : ''))).arrayBuffer(), w, q), img = toB64(new Uint8Array(c.jpeg));
+  let h = img.length; for (let i = 0; i < img.length; i += 7) h = (h * 31 + img.charCodeAt(i)) | 0; const tag = String(h); return tag === have ? { tag } : { img, w: c.w, h: c.h, tag };
 }
 const ACT_OK = /^(?:(?:click|glide|drag|scroll|move|key) \d+ [^\n]{1,80}|type \d+\n[\s\S]{0,5000})$/;
 async function controlAnswer(q, say, self) {
@@ -1406,6 +1416,7 @@ async function controlAnswer(q, say, self) {
   }
   if (!self) { if (!S.link.control) throw new Error(OFF); usedNow(); }
   const txt = async (what, body) => (await Host.pc(what, body)).text();
+  if (q.op === 'pc.on' && !self) { await controlServe(); if (!S.link.control) throw new Error(status.control || OFF); }
   if (q.op === 'pc.on') return say({ screens: S.link.screens || 1 }, true);
   if (q.op === 'pc.screen') return say(await screenShot(q.n | 0, Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare), true);
   if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 60)); } finally { mute = ''; } return say({}, true); }
@@ -1417,9 +1428,10 @@ async function controlAnswer(q, say, self) {
   throw new Error('Update Trine on both devices to use this.');
 }
 function phoneGroup(redraw) {
-  return [group(line('Let my phone use this computer', 'Your phone gets the same AIs and chats while Trine is open here and both are on the same Wi-Fi. Everything between them is encrypted', toggle('Let my phone use this computer', S.link.on, async v => { S.link.on = v; if (v) S.link.code ||= newCode(); saveS(); await linkServe(); await controlServe(); redraw(); })),
+  return [group(line('Let my phone use this computer', 'Your phone gets the same AIs and chats while both are on the same Wi-Fi. Everything between them is encrypted', toggle('Let my phone use this computer', S.link.on, async v => { S.link.on = v; if (v) S.link.code ||= newCode(); saveS(); await linkServe(); await controlServe(); redraw(); })),
     S.link.on ? line('Connect a phone', status.link || 'On the phone, open Trine and tap My computer. This computer shows up there by itself, and you only say yes here') : null,
     S.link.on ? el('details.line.col.hand', {}, el('summary', {}, 'Use a code instead'), el('small', {}, 'Type this into Trine on the phone.'), el('div.join', {}, el('input.field.code-in', { readonly: true, value: linkAt ? `${linkAt}/${S.link.code}` : 'Starting…', 'aria-label': 'Link code' }), btn('Copy', () => copy(`${linkAt}/${S.link.code}`))), el('small', {}, 'Anyone with this code can use your AIs and read your chats, so keep it to yourself. A new code disconnects your phones.'), btn('Make a new code', () => { S.link.code = newCode(); saveS(); redraw(); })) : null,
+    S.link.on ? line('Answer when the window is closed', 'Trine then rests in the background and wakes only when your phone asks. After a restart of the computer, open Trine once', toggle('Answer when the window is closed', S.link.stay !== false, v => { S.link.stay = v; saveS(); Host.linkStay(v).catch(() => {}); redraw(); })) : null,
     S.link.on ? line('Let my phone control this computer', status.control || 'See the screen, click, type and exchange files from the phone, by hand or with an AI. You can stop it here at any time', toggle('Let my phone control this computer', S.link.control, async v => { S.link.control = v; saveS(); await controlServe(); redraw(); })) : null),
   S.link.on ? group(line('Send to the phone', outbox.length ? `${outbox.map(x => x.file.name).join(', ')}. Open Trine on the phone to get ${outbox.length > 1 ? 'them' : 'it'}` : 'It arrives in Downloads when Trine is open there', btn('Choose files', () => pickFiles(l => { for (const file of l) if (file.size > 2e8) toast(`${file.name} is larger than 200 MB`); else outbox.push({ id: newId(), file }); redraw(); }), '.main'))) : null];
 }
@@ -1427,7 +1439,12 @@ function phoneGroup(redraw) {
 /* ------------------------------------------------------------ the computer, seen from the phone */
 /* On the computer itself the same view works without a phone in between. */
 const OWN = Host.kind === 'desktop'; let mute = '';
-const pcCall = (op, o = {}, signal) => OWN ? new Promise((ok, no) => { signal?.throwIfAborted(); controlAnswer({ ...o, op: 'pc.' + op }, async x => (ok(x), true), true).catch(no); }) : linkCall(S.link, { op: 'pc.' + op, ...o }, { signal });
+const pcCall = (op, o = {}, signal) => OWN ? new Promise((ok, no) => { signal?.throwIfAborted(); controlAnswer({ ...o, op: 'pc.' + op }, async x => (ok(x), true), true).catch(no); }) : inTime(signal, /^(?:read|write)$/.test(op) ? 60000 : 15000, s => linkCall(S.link, { op: 'pc.' + op, ...o }, { signal: s }));
+/** A lost connection says nothing, so waiting has an end. */
+async function inTime(signal, ms, go) {
+  const c = new AbortController(), stop = () => c.abort(); let late = false; signal?.throwIfAborted(); signal?.addEventListener('abort', stop); const t = setTimeout(() => { late = true; stop(); }, ms);
+  try { return await go(c.signal); } catch (e) { throw late ? new Error('Your computer took too long to answer.') : e; } finally { clearTimeout(t); signal?.removeEventListener('abort', stop); }
+}
 /* The AI's own clicks and keys never work in Trine. It could otherwise answer the questions that are meant for the user, or change its limits. */
 if (OWN) for (const [kind, l] of [['pointer', ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel']], ['key', ['keydown', 'keypress', 'keyup', 'beforeinput', 'paste']]]) for (const t of l) addEventListener(t, e => { if (mute === kind && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
 let R = null;                                                                                  // the open view
@@ -1487,7 +1504,7 @@ async function remote() {
   const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; place(); } } r.tag = s.tag; };
 
   /** One picture, to show which screen the AI works on. */
-  const peek = async () => { try { show(await pcCall('screen', { n: r.n, w: 1280, q: .6, bare: 1 })); } catch (e) { say(e.message, '.bad'); } };
+  const peek = async () => { try { show(await pcCall('screen', { n: r.n, w: 1280, q: .6, bare: 1 })); } catch (e) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', peek, '.main'))); } };
   async function start(task) {
     if (OWN && !S.pcOwn) { if (!await new Promise(ok => islandLocal('Let the AI use this computer?', 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', 'pc', () => ok(true), false, () => ok(false), 60))) return; S.pcOwn = true; saveS(); }
     const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), c = classify(task, { images: 1 }), q = rank(list, c, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === S.model); if (mine) q.unshift(mine);
@@ -1523,12 +1540,13 @@ async function remote() {
     try { r.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; screenBtn.hidden = r.screens < 2; } catch (e) { return view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message))); }
     say('Tell the AI what to do. It moves your mouse and types, and asks before it sends, buys, deletes or installs something. Press Stop here to end it.', '.quiet'); goal.focus(); return peek();
   }
-  try { r.screens = (await pcCall('on')).screens || 1; screenBtn.hidden = r.screens < 2; } catch (e) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
+  const lost = e => { status.pc = { bad: true, text: e.message }; };
+  try { r.screens = (await pcCall('on').catch(() => pcCall('on'))).screens || 1; r.n %= r.screens; screenBtn.hidden = r.screens < 2; if (status.pc?.bad) delete status.pc; } catch (e) { if (R !== r) return; lost(e); view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
   takeFiles(); if (!S.pcHint) { S.pcHint = true; saveS(); say('Tap to click, hold for a right click, slide to scroll, and use two fingers to zoom.', '.quiet'); }
   /* New pictures as fast as they come while something happens, and one a second when the screen rests. */
   let quiet = 0;
   while (R === r) {
-    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; r.fail = 0; } catch (e) { if (R !== r) break; if (++r.fail > 3) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); break; } quiet = 5; }
+    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; r.fail = 0; } catch (e) { if (R !== r) break; if (++r.fail > 2) { lost(e); view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); break; } quiet = 5; }
     await new Promise(k => { const t = setTimeout(k, document.hidden ? 1500 : low() ? 1500 : quiet > 6 ? 1000 : quiet > 2 ? 350 : r.task ? 160 : 60); r.wake = () => { clearTimeout(t); k(); }; });
   }
 }

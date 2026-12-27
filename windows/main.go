@@ -105,16 +105,27 @@ func main() {
 
 func quitWhenClosed() {
 	var empty time.Time
+	resting, told := false, false
 	for range time.Tick(time.Second) {
 		if !seenWindow.Load() || windows.Load() > 0 {
-			empty = time.Time{}
+			empty, resting = time.Time{}, false
 			continue
+		}
+		if resting && !(link.on.Load() && stay.Load()) {
+			resting = false
 		}
 		if empty.IsZero() {
 			empty = time.Now()
-		} else if time.Since(empty) > 6*time.Second {
+		} else if time.Since(empty) > 6*time.Second && !resting {
 			jobs.Range(func(_, stop any) bool { stop.(context.CancelFunc)(); return true })
 			localStop()
+			if link.on.Load() && stay.Load() && browser() != "" { // a linked phone may still reach this computer
+				if resting = true; !told {
+					told = true
+					tell("Trine still answers your phone", "To change that, open Trine, then Settings, Your phone.")
+				}
+				continue
+			}
 			time.Sleep(300 * time.Millisecond)
 			os.Remove(filepath.Join(dir, "session"))
 			os.Exit(0)
@@ -139,7 +150,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		text(w, 403, "wrong host")
 		return
 	}
-	if kind := map[string]string{"/": "text/html", "/app.css": "text/css", "/core.js": "text/javascript", "/skills.js": "text/javascript", "/app.js": "text/javascript", "/icon.svg": "image/svg+xml", "/text.woff": "font/woff"}[r.URL.Path]; kind != "" && r.Method == "GET" {
+	if kind := map[string]string{"/": "text/html", "/app.css": "text/css", "/core.js": "text/javascript", "/skills.js": "text/javascript", "/worker.js": "text/javascript", "/app.js": "text/javascript", "/icon.svg": "image/svg+xml", "/text.woff": "font/woff"}[r.URL.Path]; kind != "" && r.Method == "GET" {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if name == "" {
 			name = "index.html"
@@ -266,6 +277,9 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		} else {
 			text(w, 200, a)
 		}
+	case "POST link/stay":
+		stay.Store(string(body) == "1")
+		text(w, 200, "")
 	case "POST link/off":
 		link.on.Store(false)
 		link.closeAll()
@@ -279,6 +293,8 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		http.NewResponseController(w).Flush()
 		go restart()
 	case "POST tell":
+		title, more, _ := strings.Cut(string(body), "\n")
+		tell(title, more)
 		text(w, 200, "")
 	case "GET link/next":
 		linkNext(w, r)
@@ -629,6 +645,7 @@ func linkReceive(w http.ResponseWriter, r *http.Request) {
 	link.mu.Unlock()
 	select {
 	case link.inbox <- mail{id, body}:
+		go answerWithoutWindow()
 		select {
 		case <-p.done:
 		case <-r.Context().Done():
@@ -765,11 +782,15 @@ func find(name string) string {
 	return ""
 }
 
-func openApp(address string) {
-	b := os.Getenv("TRINE_BROWSER")
-	if b == "" {
-		b = appBrowser()
+func browser() string {
+	if b := os.Getenv("TRINE_BROWSER"); b != "" {
+		return b
 	}
+	return appBrowser()
+}
+
+func openApp(address string) {
+	b := browser()
 	if b == "" || exec.Command(b, "--app="+address, "--window-size=1240,820").Start() != nil {
 		openDefault(address)
 	}

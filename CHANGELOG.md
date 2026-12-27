@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.4 (27 December 2026)
+- The phone reaches your computer after you close the window. Trine rests in the background and wakes only when the phone asks. You can switch that off under Settings, Your phone
+- The picture of the screen stays quick when Trine is behind other windows or on another workspace
+- "Connecting" no longer waits for minutes. The phone says what is wrong within seconds, and stops showing "connected" when it is not
+- The computer tells you when your phone uses it while Trine is not in view
+
 ## 4.3 (27 December 2026)
 - Trine updates itself from GitHub: it looks once a day, shows what is new, and installs it when you say so
 - Every update has to carry Trine's own signature. Anything else is refused, and the old version stays

@@ -110,3 +110,15 @@ func freeSpace(dir string) int64 {
 	kernel.NewProc("GetDiskFreeSpaceExW").Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&free)), 0, 0)
 	return free
 }
+
+// tell shows a message from the system. The words travel as variables, so nothing in them can run.
+func tell(title, more string) {
+	c := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", `Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Text = 'Trine'; $n.Visible = $true
+$n.ShowBalloonTip(6000, $env:TRINE_TITLE, $env:TRINE_TEXT + ' ', 'None'); Start-Sleep 7; $n.Dispose()`)
+	c.Env = append(os.Environ(), "TRINE_TITLE="+title, "TRINE_TEXT="+more)
+	hide(c)
+	if c.Start() == nil {
+		go c.Wait()
+	}
+}

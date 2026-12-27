@@ -23,7 +23,7 @@ Write a message and Trine sends it to the AI that suits it best. If one reaches 
 - **One chat, every AI.** Auto picks for each message, or you choose.
 - **Shared memory.** Switching AI does not mean sending the whole chat again.
 - **Local AI.** Works offline, on the phone and the computer.
-- **Your computer from your phone.** The phone finds it by itself. See the screen, click, type and send files. Same Wi-Fi only, encrypted.
+- **Your computer from your phone.** The phone finds it by itself, even with the window closed. See the screen, click, type and send files. Same Wi-Fi only, encrypted.
 - **AI that uses your computer.** Give it a task on the computer or from the phone, and it moves the mouse and types. It is told to ask before it sends, buys, deletes or installs something.
 - **Phone access, if you turn it on.** The AI can write files, set alarms, open apps and build apps. You approve its commands.
 - **Your look.** Themes, your own colors, glass and blur.
