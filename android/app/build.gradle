@@ -1,0 +1,25 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'app.trine'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'app.trine'
+        minSdk 26
+        // 28 is the newest level at which Android lets an app run programs it downloaded.
+        targetSdk 28
+        versionCode 21
+        versionName '4.1'
+    }
+    // The interface is shared with the desktop app.
+    sourceSets { main { assets.srcDirs = ['../../ui', '../linux'] } }
+    // Your own key, app/personal.jks, stays out of the repository. Without it the build gets the debug key.
+    def key = file('personal.jks')
+    def word = System.getenv('TRINE_KEY_PASSWORD')
+    signingConfigs {
+        if (key.exists() && word) personal { storeFile key; storePassword word; keyAlias 'trine'; keyPassword word }
+    }
+    buildTypes { release { signingConfig signingConfigs.findByName('personal') ?: signingConfigs.debug; minifyEnabled false } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { checkReleaseBuilds false }
+}

@@ -1,0 +1,15 @@
+1 ICON "trine.ico"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILETYPE 1
+{
+  BLOCK "StringFileInfo" { BLOCK "040904b0" {
+    VALUE "FileDescription", "Trine"
+    VALUE "ProductName", "Trine"
+    VALUE "FileVersion", "1.0"
+    VALUE "ProductVersion", "1.0"
+    VALUE "OriginalFilename", "Trine.exe"
+  } }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}

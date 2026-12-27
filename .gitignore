@@ -1,0 +1,16 @@
+# Your signing key. Anyone who has it can make fake updates of your app.
+*.jks
+*.keystore
+*.p12
+
+# Builds
+desktop/target/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.exe
+*.tar.gz
+node_modules/
+.DS_Store

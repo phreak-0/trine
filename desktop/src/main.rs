@@ -1,0 +1,1243 @@
+//! Trine desktop shell.
+//!
+//! Serves the interface to one private window on 127.0.0.1, stores chats on
+//! disk, relays requests to AI providers through the system `curl`, and runs
+//! the official AI command-line tools the user has signed in to.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+mod pc;
+
+const INDEX: &str = include_str!("../../ui/index.html");
+const CSS: &str = include_str!("../../ui/app.css");
+const CORE: &str = include_str!("../../ui/core.js");
+const SKILLS: &str = include_str!("../../ui/skills.js");
+const APP: &str = include_str!("../../ui/app.js");
+const SETUP: &str = include_str!("../../ui/setup.sh");
+const FONT: &[u8] = include_bytes!("../../ui/text.woff");
+const ICON: &str = include_str!("../../ui/icon.svg");
+
+const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const MAX_BODY: usize = 256 * 1024 * 1024;
+const LINK_PORT: u16 = 47616;
+const LINK_BODY: usize = 24 * 1024 * 1024;
+const LINK_WAITING: usize = 16;
+
+struct State {
+    token: String,
+    port: u16,
+    dir: PathBuf,
+    jobs: Mutex<HashMap<String, Arc<Mutex<Child>>>>,
+    windows: AtomicUsize,
+    seen_window: AtomicBool,
+    link: Link,
+    local: Mutex<Option<Local>>,
+    local_starting: Mutex<()>,
+    /// The user allows a linked phone to use this computer.
+    control: AtomicBool,
+}
+
+/// Mailbox between a linked phone and the app window. Messages are encrypted
+/// end to end by the two interfaces; this process never sees the contents.
+#[derive(Default)]
+struct Link {
+    on: AtomicBool,
+    listening: AtomicBool,
+    count: AtomicUsize,
+    inbox: Mutex<VecDeque<(String, Vec<u8>)>>,
+    arrived: Condvar,
+    replies: Mutex<HashMap<String, TcpStream>>,
+}
+
+fn main() {
+    let dir = data_dir();
+    if let Err(e) = fs::create_dir_all(dir.join("tmp")) {
+        eprintln!("Trine cannot create its data folder {}: {e}", dir.display());
+        std::process::exit(1);
+    }
+    restrict(&dir, 0o700);
+
+    match std::env::args().nth(1).as_deref() {
+        Some("--install") => return install(),
+        Some("--version") => return println!("Trine {}", env!("CARGO_PKG_VERSION")),
+        Some("--help") => {
+            return println!(
+                "Trine {}\n\n  trine             open the app\n  trine --install   add Trine to the app launcher (Linux)\n  trine --version\n\nSet TRINE_BROWSER to choose the browser engine used for the window.",
+                env!("CARGO_PKG_VERSION")
+            )
+        }
+        _ => {}
+    }
+
+    // Already running? Open another window on the same instance.
+    if let Some((port, token)) = running_instance(&dir) {
+        open_app(&format!("http://127.0.0.1:{port}/?k={token}"));
+        return;
+    }
+
+    let listener = TcpListener::bind(("127.0.0.1", 47615))
+        .or_else(|_| TcpListener::bind(("127.0.0.1", 0)))
+        .expect("could not open a local port");
+    let port = listener.local_addr().expect("local address").port();
+    let state = Arc::new(State {
+        token: random_token(),
+        port,
+        dir,
+        jobs: Mutex::new(HashMap::new()),
+        windows: AtomicUsize::new(0),
+        seen_window: AtomicBool::new(false),
+        link: Link::default(),
+        local: Mutex::new(None),
+        local_starting: Mutex::new(()),
+        control: AtomicBool::new(false),
+    });
+    clear_tmp(&state.dir);
+    let _ = write_private(&state.dir.join("session"), format!("{port}\n{}", state.token).as_bytes());
+
+    let url = format!("http://127.0.0.1:{port}/?k={}", state.token);
+    if std::env::var_os("TRINE_NO_WINDOW").is_some() {
+        println!("{url}");
+        let _ = io::stdout().flush();
+    } else {
+        open_app(&url);
+        let s = state.clone();
+        thread::spawn(move || quit_when_closed(s));
+    }
+
+    for conn in listener.incoming().flatten() {
+        let s = state.clone();
+        thread::spawn(move || {
+            let _ = handle(conn, &s);
+        });
+    }
+}
+
+/// Exit shortly after the last window closes.
+fn quit_when_closed(s: Arc<State>) {
+    let mut empty_since: Option<Instant> = None;
+    loop {
+        thread::sleep(Duration::from_secs(1));
+        if !s.seen_window.load(Ordering::SeqCst) || s.windows.load(Ordering::SeqCst) > 0 {
+            empty_since = None;
+            continue;
+        }
+        if empty_since.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(6) {
+            for (_, job) in s.jobs.lock().unwrap().drain() {
+                let _ = job.lock().unwrap().kill();
+            }
+            clear_tmp(&s.dir);
+            let _ = fs::remove_file(s.dir.join("session"));
+            local_stop(&s);
+            std::process::exit(0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- HTTP
+
+struct Request {
+    method: String,
+    path: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+impl Request {
+    fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map(String::as_str).unwrap_or("")
+    }
+}
+
+fn read_request(stream: &TcpStream, max_body: usize) -> io::Result<Request> {
+    let bad = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
+    let mut r = BufReader::new(stream);
+    let mut line = String::new();
+    r.by_ref().take(16 * 1024).read_line(&mut line)?;
+    let mut parts = line.split_whitespace();
+    let method = parts.next().ok_or_else(|| bad("empty request"))?.to_string();
+    let target = parts.next().ok_or_else(|| bad("no path"))?;
+    let path = target.split('?').next().unwrap_or("/").to_string();
+    let mut headers = HashMap::new();
+    loop {
+        let mut h = String::new();
+        if r.by_ref().take(64 * 1024).read_line(&mut h)? == 0 || h.trim().is_empty() {
+            break;
+        }
+        if headers.len() > 100 {
+            return Err(bad("too many headers"));
+        }
+        if let Some((k, v)) = h.split_once(':') {
+            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+    let len: usize = headers.get("content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
+    if len > max_body {
+        return Err(bad("body too large"));
+    }
+    let mut body = Vec::new();
+    r.take(len as u64).read_to_end(&mut body)?;
+    if body.len() != len {
+        return Err(bad("incomplete body"));
+    }
+    Ok(Request { method, path, headers, body })
+}
+
+fn reply(mut s: &TcpStream, status: &str, kind: &str, body: &[u8]) -> io::Result<()> {
+    write!(
+        s,
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+Content-Security-Policy: {CSP}\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    s.write_all(body)?;
+    s.flush()
+}
+
+fn answer(s: &TcpStream, r: Result<Vec<u8>, String>) -> io::Result<()> {
+    match r {
+        Ok(b) => reply(s, "200 OK", "application/octet-stream", &b),
+        Err(m) => reply(s, "500 Internal Server Error", "text/plain; charset=utf-8", m.as_bytes()),
+    }
+}
+
+/// Undoes encodeURIComponent.
+fn unescape(t: &str) -> String {
+    let (mut out, mut b) = (Vec::new(), t.bytes());
+    while let Some(c) = b.next() {
+        let pair = if c == b'%' { b.next().zip(b.next()) } else { None };
+        match pair.and_then(|(x, y)| u8::from_str_radix(std::str::from_utf8(&[x, y]).ok()?, 16).ok()) {
+            Some(v) => out.push(v),
+            None => out.push(c),
+        }
+    }
+    String::from_utf8_lossy(&out).into()
+}
+
+fn start_stream(mut s: &TcpStream, upstream_status: u16) -> io::Result<()> {
+    write!(
+        s,
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nCache-Control: no-store\r\n\
+X-Content-Type-Options: nosniff\r\nX-Upstream-Status: {upstream_status}\r\nConnection: close\r\n\r\n"
+    )?;
+    s.flush()
+}
+
+fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
+    stream.set_nodelay(true)?;
+    let req = read_request(&stream, MAX_BODY)?;
+    let text = "text/plain; charset=utf-8";
+
+    // Only this machine, by its literal address: blocks DNS-rebinding pages.
+    if req.header("host") != format!("127.0.0.1:{}", s.port) {
+        return reply(&stream, "403 Forbidden", text, b"wrong host");
+    }
+    if req.method == "GET" && req.path == "/text.woff" {
+        return reply(&stream, "200 OK", "font/woff", FONT);
+    }
+    if req.method == "GET" {
+        let asset = match req.path.as_str() {
+            "/" => Some((INDEX, "text/html; charset=utf-8")),
+            "/app.css" => Some((CSS, "text/css; charset=utf-8")),
+            "/core.js" => Some((CORE, "text/javascript; charset=utf-8")),
+            "/skills.js" => Some((SKILLS, "text/javascript; charset=utf-8")),
+            "/app.js" => Some((APP, "text/javascript; charset=utf-8")),
+            "/icon.svg" => Some((ICON, "image/svg+xml")),
+            _ => None,
+        };
+        if let Some((body, kind)) = asset {
+            return reply(&stream, "200 OK", kind, body.as_bytes());
+        }
+    }
+    // Everything else needs the per-launch secret that only our window has.
+    if !same(req.header("x-trine-token"), &s.token) {
+        return reply(&stream, "403 Forbidden", text, b"bad token");
+    }
+
+    match (req.method.as_str(), req.path.as_str()) {
+        ("GET", "/api/skills") => reply(&stream, "200 OK", text, pc::skills(&home()).as_bytes()),
+        ("POST", "/api/skills/read") => answer(&stream, pc::skill(&home(), &String::from_utf8_lossy(&req.body))),
+        ("POST", "/api/pc/on") => answer(&stream, pc::check().map(|n| {
+            s.control.store(true, Ordering::SeqCst);
+            n.to_string().into_bytes()
+        })),
+        ("POST", "/api/pc/off") => {
+            s.control.store(false, Ordering::SeqCst);
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("POST", path) if path.starts_with("/api/pc/") => {
+            if !s.control.load(Ordering::SeqCst) {
+                return reply(&stream, "403 Forbidden", text, b"Control of this computer is off.");
+            }
+            let body = String::from_utf8_lossy(&req.body);
+            let on = |h: &str| !req.header(h).is_empty();
+            answer(&stream, match &path["/api/pc/".len()..] {
+                "screen" => {
+                    let (n, more) = body.split_once(' ').unwrap_or((&body, ""));
+                    pc::shot(n.parse().unwrap_or(0), more == "bare").map(pc::Shot::bmp)
+                }
+                "act" => pc::parse(&body).and_then(|(n, a)| pc::act(n, &a)).map(|_| Vec::new()),
+                "list" => pc::list(&home(), &body).map(String::into_bytes),
+                "size" => pc::size(&home(), &body).map(String::into_bytes),
+                "read" => body.split_once('\n').ok_or_else(String::new).and_then(|(n, p)| pc::read(&home(), p, n.parse().unwrap_or(0))),
+                "write" => pc::write(&home(), &s.dir.join("tmp"), req.header("x-id"), &unescape(req.header("x-name")), &req.body, on("x-first"), on("x-last")).map(String::into_bytes),
+                _ => Err("not found".into()),
+            })
+        }
+        ("GET", "/api/alive") => alive(&stream, s),
+        ("GET", "/api/shortcut") => reply(&stream, "200 OK", text, b"no"),
+        ("GET", "/api/ping") => reply(&stream, "200 OK", text, b"trine"),
+        ("GET", "/api/clis") => {
+            let found: Vec<&str> = ["claude", "codex", "agy"].into_iter().filter(|n| find_program(n).is_some()).collect();
+            reply(&stream, "200 OK", text, found.join("\n").as_bytes())
+        }
+        ("POST", "/api/http") => relay_http(&stream, s, &req),
+        ("POST", "/api/cli") => relay_cli(&stream, s, &req),
+        ("POST", "/api/setup") => match open_setup(&s.dir, req.header("x-cli")) {
+            Ok(()) => reply(&stream, "200 OK", text, b""),
+            Err(m) => reply(&stream, "500 Internal Server Error", text, m.as_bytes()),
+        },
+        ("POST", "/api/signin") => sign_in(&stream, s, &req),
+        ("POST", "/api/link/on") => match link_on(s) {
+            Ok(address) => reply(&stream, "200 OK", text, address.as_bytes()),
+            Err(e) => reply(&stream, "500 Internal Server Error", text, e.to_string().as_bytes()),
+        },
+        ("POST", "/api/link/off") => {
+            s.link.on.store(false, Ordering::SeqCst);
+            s.link.replies.lock().unwrap().clear();
+            s.link.inbox.lock().unwrap().clear();
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("GET", "/api/link/next") => link_next(&stream, s),
+        ("POST", "/api/link/send") => link_send(&stream, s, &req),
+        ("GET", "/api/local") => reply(&stream, "200 OK", "application/json", local_info(s).as_bytes()),
+        ("POST", "/api/local/get") => local_get(&stream, s, &req),
+        ("POST", "/api/local/start") => {
+            let body = String::from_utf8_lossy(&req.body).to_string();
+            let (file, context) = body.split_once('\n').unwrap_or((&body, "8192"));
+            match local_start(s, file, context.parse().unwrap_or(8192)) {
+                Ok(j) => reply(&stream, "200 OK", "application/json", j.as_bytes()),
+                Err(m) => reply(&stream, "500 Internal Server Error", text, m.as_bytes()),
+            }
+        }
+        ("POST", "/api/local/stop") => {
+            local_stop(s);
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("POST", "/api/local/remove") => {
+            let file = String::from_utf8_lossy(&req.body).to_string();
+            if model_name(&file) {
+                if s.local.lock().unwrap().as_ref().is_some_and(|l| l.file == file) {
+                    local_stop(s);
+                }
+                let _ = fs::remove_file(s.dir.join("models").join(&file));
+                let _ = fs::remove_file(s.dir.join("models").join(file + ".part"));
+            }
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("POST", "/api/cancel") => {
+            let id = String::from_utf8_lossy(&req.body).to_string();
+            if let Some(job) = s.jobs.lock().unwrap().remove(&id) {
+                let _ = job.lock().unwrap().kill();
+            }
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("POST", "/api/open") => {
+            let url = String::from_utf8_lossy(&req.body).to_string();
+            if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+                return reply(&stream, "400 Bad Request", text, b"only https links can be opened");
+            }
+            open_default(&url);
+            reply(&stream, "200 OK", text, b"")
+        }
+        (method, path) if path.starts_with("/api/data/") => {
+            let name = &path["/api/data/".len()..];
+            let Some(file) = data_file(&s.dir, name) else {
+                return reply(&stream, "400 Bad Request", text, b"bad name");
+            };
+            match method {
+                "GET" => match fs::read(&file) {
+                    Ok(b) => reply(&stream, "200 OK", "application/json", &b),
+                    Err(_) => reply(&stream, "204 No Content", text, b""),
+                },
+                "PUT" => match write_private(&file, &req.body) {
+                    Ok(()) => reply(&stream, "200 OK", text, b""),
+                    Err(e) => reply(&stream, "500 Internal Server Error", text, e.to_string().as_bytes()),
+                },
+                "DELETE" => {
+                    let _ = fs::remove_file(&file);
+                    reply(&stream, "200 OK", text, b"")
+                }
+                _ => reply(&stream, "405 Method Not Allowed", text, b""),
+            }
+        }
+        _ => reply(&stream, "404 Not Found", text, b"not found"),
+    }
+}
+
+/// Each window holds this open; when it drops, the window is gone.
+fn alive(mut stream: &TcpStream, s: &Arc<State>) -> io::Result<()> {
+    start_stream(stream, 200)?;
+    s.windows.fetch_add(1, Ordering::SeqCst);
+    s.seen_window.store(true, Ordering::SeqCst);
+    while stream.write_all(b".").and_then(|_| stream.flush()).is_ok() {
+        thread::sleep(Duration::from_secs(2));
+    }
+    s.windows.fetch_sub(1, Ordering::SeqCst);
+    Ok(())
+}
+
+// ---------------------------------------------------------------- providers
+
+/// Body format: `METHOD URL\n`, then header lines, a blank line, then the payload.
+fn relay_http(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
+    let Some(split) = req.body.windows(2).position(|w| w == b"\n\n") else {
+        return reply(stream, "400 Bad Request", text, b"malformed request");
+    };
+    let head = String::from_utf8_lossy(&req.body[..split]).to_string();
+    let payload = &req.body[split + 2..];
+    let mut lines = head.lines();
+    let (method, url) = lines.next().unwrap_or("").split_once(' ').unwrap_or(("", ""));
+    if !matches!(method, "GET" | "POST") || !url_allowed(url) {
+        return reply(stream, "400 Bad Request", text, b"This address is not allowed. Use https, or http on your own machine or network.");
+    }
+
+    // Keys travel to curl over stdin, never on the command line.
+    let mut config = format!(
+        "url = {}\nrequest = {}\nproto = \"=http,https\"\ngloboff\nsilent\nshow-error\nno-buffer\ninclude\nhttp1.1\n\
+suppress-connect-headers\nconnect-timeout = 15\nheader = \"Expect:\"\n",
+        quote(url), quote(method)
+    );
+    for h in lines {
+        config.push_str(&format!("header = {}\n", quote(h)));
+    }
+    let id = req.header("x-job").to_string();
+    let mut tmp = None;
+    if !payload.is_empty() {
+        let f = s.dir.join("tmp").join(random_token());
+        write_private(&f, payload)?;
+        config.push_str(&format!("data-binary = {}\n", quote(&format!("@{}", f.display()))));
+        tmp = Some(f);
+    }
+
+    let mut cmd = Command::new(find_program("curl").unwrap_or_else(|| "curl".into()));
+    cmd.args(["-q", "--config", "-"]);
+    let result = run_job(stream, s, &id, cmd, config.as_bytes(), true);
+    if let Some(f) = tmp {
+        let _ = fs::remove_file(f);
+    }
+    result
+}
+
+/// Runs an official CLI the user installed and signed in to themselves.
+fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
+    let name = req.header("x-cli");
+    let Some(program) = (match name {
+        "claude" | "codex" | "agy" => find_program(name),
+        _ => None,
+    }) else {
+        return reply(stream, "404 Not Found", text, format!("{name} is not installed").as_bytes());
+    };
+    // An empty folder, so the tool has none of the user's files around it.
+    let cwd = s.dir.join("tmp").join("cli");
+    fs::create_dir_all(&cwd)?;
+    let mut cmd = Command::new(program);
+    cmd.current_dir(&cwd);
+    let prompt = String::from_utf8_lossy(&req.body).to_string();
+    let mut stdin = prompt.as_bytes();
+    match name {
+        "claude" => {
+            let model = if req.header("x-tier") == "fast" { "haiku" } else { "opus" };
+            cmd.args(["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+                "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--thinking-display", "summarized", "--model", model,
+                "--effort", if model == "haiku" { "low" } else { "medium" }, "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."]);
+            if req.header("x-input") == "json" {
+                cmd.args(["--input-format", "stream-json"]);
+            }
+            // Without this the tool would bill an API key instead of the plan.
+            cmd.env_remove("ANTHROPIC_API_KEY");
+        }
+        "codex" => {
+            cmd.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", "model_reasoning_summary=\"auto\"", "-c",
+                if req.header("x-tier") == "fast" { "model_reasoning_effort=\"low\"" } else { "model_reasoning_effort=\"medium\"" }, "-"]);
+        }
+        _ => {
+            cmd.args(["-p", &prompt, "--output-format", "stream-json"]);
+            stdin = b"";
+        }
+    }
+    run_job(stream, s, req.header("x-job"), cmd, stdin, false)
+}
+
+/// Starts the tool's own sign-in, which opens the company's page, and waits
+/// for it. With `X-Check`, only reports whether it is signed in.
+fn sign_in(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
+    let check = !req.header("x-check").is_empty();
+    let name = req.header("x-cli");
+    let args: &[&str] = match (name, check) {
+        ("claude", true) => &["auth", "status"],
+        ("claude", false) => &["auth", "login"],
+        ("codex", true) => &["login", "status"],
+        ("codex", false) => &["login"],
+        _ => return reply(stream, "400 Bad Request", text, b"unknown"),
+    };
+    let Some(program) = find_program(name) else {
+        return reply(stream, "404 Not Found", text, b"not installed");
+    };
+    let mut cmd = Command::new(program);
+    cmd.args(args).env_remove("ANTHROPIC_API_KEY").stdin(if check { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::null()).stderr(Stdio::null());
+    hide_console(&mut cmd);
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return reply(stream, "502 Bad Gateway", text, e.to_string().as_bytes()),
+    };
+    // Keep the input open: some versions treat a closed one as "cancel".
+    let _input = child.stdin.take();
+    let child = Arc::new(Mutex::new(child));
+    let id = req.header("x-job").to_string();
+    s.jobs.lock().unwrap().insert(id.clone(), child.clone());
+    let deadline = Instant::now() + Duration::from_secs(if check { 20 } else { 600 });
+    let ok = loop {
+        if let Some(status) = child.lock().unwrap().try_wait()? {
+            break status.success();
+        }
+        if Instant::now() > deadline {
+            let _ = child.lock().unwrap().kill();
+        }
+        thread::sleep(Duration::from_millis(150));
+    };
+    s.jobs.lock().unwrap().remove(&id);
+    reply(stream, "200 OK", text, if ok { b"yes" } else { b"no" })
+}
+
+/// Opens a terminal that installs the official helper and signs in, in plain view.
+fn open_setup(dir: &Path, name: &str) -> Result<(), String> {
+    if !matches!(name, "claude" | "codex" | "agy") {
+        return Err("unknown".into());
+    }
+    let script = dir.join("setup.sh");
+    write_private(&script, SETUP.as_bytes()).map_err(|e| e.to_string())?;
+    let own = std::env::var("TERMINAL").unwrap_or_default();
+    let known: [(&str, &[&str]); 11] = [
+        ("kitty", &[]), ("foot", &[]), ("alacritty", &["-e"]), ("ghostty", &["-e"]), ("wezterm", &["start", "--"]), ("konsole", &["-e"]),
+        ("ptyxis", &["--"]), ("gnome-terminal", &["--"]), ("xfce4-terminal", &["-x"]), ("terminator", &["-x"]), ("xterm", &["-e"]),
+    ];
+    let preferred = known.iter().filter(|t| own.ends_with(t.0)).chain(known.iter());
+    for (terminal, before) in preferred {
+        let Some(program) = find_program(terminal) else { continue };
+        let mut c = Command::new(program);
+        c.args(*before).arg("bash").arg(&script).arg(name).arg(dir.join(format!("{name}.path")));
+        if spawn_detached(c) {
+            return Ok(());
+        }
+    }
+    Err(format!("No terminal app was found. Open one and run: bash {} {name} {}", script.display(), dir.join(format!("{name}.path")).display()))
+}
+
+// ---------------------------------------------------------------- phone link
+
+fn link_on(s: &Arc<State>) -> io::Result<String> {
+    if !s.link.listening.load(Ordering::SeqCst) {
+        let listener = TcpListener::bind(("0.0.0.0", LINK_PORT))?;
+        s.link.listening.store(true, Ordering::SeqCst);
+        let s = s.clone();
+        thread::spawn(move || {
+            for conn in listener.incoming().flatten() {
+                if !s.link.on.load(Ordering::SeqCst) || s.link.count.load(Ordering::SeqCst) >= LINK_WAITING {
+                    continue; // dropping the connection closes it
+                }
+                let s = s.clone();
+                s.link.count.fetch_add(1, Ordering::SeqCst);
+                thread::spawn(move || {
+                    let _ = link_receive(conn, &s);
+                    s.link.count.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+    }
+    s.link.on.store(true, Ordering::SeqCst);
+    // Connecting a UDP socket sends nothing; it only picks the outgoing address.
+    let ip = UdpSocket::bind("0.0.0.0:0").and_then(|u| u.connect("192.0.2.1:9").and_then(|_| u.local_addr()));
+    let ip = ip.map(|a| a.ip().to_string()).unwrap_or_else(|_| "127.0.0.1".into());
+    Ok(format!("{ip}:{LINK_PORT}"))
+}
+
+fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(Duration::from_secs(15)))?;
+    stream.set_write_timeout(Some(Duration::from_secs(15)))?;
+    let req = read_request(&stream, LINK_BODY)?;
+    let mut replies = s.link.replies.lock().unwrap();
+    if req.method != "POST" || req.path != "/link" || replies.len() >= LINK_WAITING {
+        drop(replies);
+        return reply(&stream, "404 Not Found", "text/plain", b"");
+    }
+    let id = random_token();
+    replies.insert(id.clone(), stream);
+    drop(replies);
+    s.link.inbox.lock().unwrap().push_back((id, req.body));
+    s.link.arrived.notify_one();
+    Ok(())
+}
+
+fn link_next(mut stream: &TcpStream, s: &Arc<State>) -> io::Result<()> {
+    let inbox = s.link.inbox.lock().unwrap();
+    let (mut inbox, _) = s.link.arrived.wait_timeout_while(inbox, Duration::from_secs(20), |q| q.is_empty()).unwrap();
+    let item = inbox.pop_front();
+    drop(inbox);
+    let Some((id, body)) = item else {
+        return reply(stream, "204 No Content", "text/plain", b"");
+    };
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nX-Id: {id}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(&body)
+}
+
+fn link_send(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let id = req.header("x-id");
+    // Taken out while writing, so a slow phone never holds up the others.
+    let taken = s.link.replies.lock().unwrap().remove(id);
+    let Some(phone) = taken else {
+        return reply(stream, "410 Gone", "text/plain", b"");
+    };
+    let sent = (|| -> io::Result<()> {
+        if !req.header("x-first").is_empty() {
+            start_stream(&phone, 200)?;
+        }
+        let mut w = &phone;
+        w.write_all(&req.body)?;
+        w.flush()
+    })();
+    if sent.is_err() {
+        return reply(stream, "410 Gone", "text/plain", b"");
+    }
+    if req.header("x-last").is_empty() {
+        s.link.replies.lock().unwrap().insert(id.to_string(), phone);
+    }
+    reply(stream, "200 OK", "text/plain", b"")
+}
+
+// ---------------------------------------------------------------- local AI
+
+/// An open model running on this computer with the llama.cpp engine.
+struct Local {
+    child: Child,
+    file: String,
+    port: u16,
+    key: String,
+}
+
+const ENGINE: &str = "llama-b13699";
+const ENGINE_URL: &str = "https://github.com/ggml-org/llama.cpp/releases/download/b13699/llama-b13699-bin-ubuntu-vulkan-x64.tar.gz";
+const ENGINE_SUM: &str = "3dcbb616e87cbca4d4c49e7e5879c3b483b7327d0c5214b9c188491157e81ba8";
+const ENGINE_SIZE: u64 = 29_520_719;
+
+fn model_name(n: &str) -> bool {
+    n.len() < 128 && n.ends_with(".gguf") && !n.starts_with(['.', '-']) && n.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+fn model_url(url: &str, file: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://huggingface.co/") else { return false };
+    let p: Vec<&str> = rest.split('/').collect();
+    let word = |w: &str| !w.is_empty() && !w.starts_with('.') && w.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    p.len() == 5 && word(p[0]) && word(p[1]) && p[2] == "resolve" && p[3] == "main" && p[4] == file
+}
+
+fn local_info(s: &State) -> String {
+    let ram = fs::read_to_string("/proc/meminfo").ok().and_then(|t| t.split_whitespace().nth(1)?.parse::<u64>().ok()).unwrap_or(0) / 1024;
+    let mut files = Vec::new();
+    for f in fs::read_dir(s.dir.join("models")).into_iter().flatten().flatten() {
+        let n = f.file_name().to_string_lossy().to_string();
+        if model_name(&n) {
+            files.push(format!("\"{n}\":{}", f.metadata().map(|m| m.len()).unwrap_or(0)));
+        }
+    }
+    let on = s.local.lock().unwrap().as_ref().map(|l| l.file.clone()).unwrap_or_default();
+    format!("{{\"ram\":{ram},\"free\":{},\"files\":{{{}}},\"on\":\"{on}\",\"can\":{}}}", free_space(&s.dir), files.join(","), cfg!(all(target_os = "linux", target_arch = "x86_64")))
+}
+
+/// Megabytes left where Trine keeps its files.
+fn free_space(dir: &Path) -> u64 {
+    let out = Command::new("df").args(["-Pk"]).arg(dir).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    out.lines().nth(1).and_then(|l| l.split_whitespace().nth(3)?.parse::<u64>().ok()).unwrap_or(0) * 1024 / 1_000_000
+}
+
+fn local_get(mut stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let body = String::from_utf8_lossy(&req.body).to_string();
+    let (file, url) = body.split_once('\n').unwrap_or(("", ""));
+    if !model_name(file) || !model_url(url, file) {
+        return reply(stream, "400 Bad Request", "text/plain; charset=utf-8", b"This model address is not allowed.");
+    }
+    start_stream(stream, 200)?;
+    let mut say = |what: &str, have: u64, total: u64| -> io::Result<()> {
+        stream.write_all(format!("{{\"what\":\"{what}\",\"have\":{have},\"total\":{total}}}\n").as_bytes())?;
+        stream.flush()
+    };
+    let id = req.header("x-job").to_string();
+    let result = (|| -> Result<(), String> {
+        let models = s.dir.join("models");
+        fs::create_dir_all(&models).map_err(|e| e.to_string())?;
+        if !s.dir.join(ENGINE).join("llama-server").exists() {
+            let part = s.dir.join("engine.part");
+            fetch(s, &id, ENGINE_URL, &part, "the engine", ENGINE_SIZE, ENGINE_SUM, &mut say)?;
+            let ok = Command::new("tar").arg("xzf").arg(&part).arg("-C").arg(&s.dir).status().is_ok_and(|c| c.success());
+            let _ = fs::remove_file(&part);
+            if !ok {
+                let _ = fs::remove_dir_all(s.dir.join(ENGINE));
+                return Err("The engine could not be unpacked. Is the disk full?".into());
+            }
+        }
+        // Hugging Face states the size and checksum before it redirects to the download.
+        let head = Command::new("curl").args(["-sSI", "--proto", "=https", "--max-time", "30", "--", url]).output().map_err(|e| e.to_string())?;
+        let head = String::from_utf8_lossy(&head.stdout).to_string();
+        let field = |k: &str| head.lines().filter_map(|l| l.split_once(':')).find(|(n, _)| n.eq_ignore_ascii_case(k)).map(|(_, v)| v.trim().trim_matches('"').to_string()).unwrap_or_default();
+        let (sum, size) = (field("x-linked-etag"), field("x-linked-size").parse::<u64>().unwrap_or(0));
+        if sum.len() != 64 || size == 0 {
+            return Err("The model page did not answer. Check the internet connection and try again.".into());
+        }
+        let part = models.join(format!("{file}.part"));
+        let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        if (free_space(&s.dir) + 1) * 1_000_000 < size.saturating_sub(have) + 300_000_000 {
+            return Err(format!("Not enough space. This model needs {:.1} GB free.", size as f64 / 1e9));
+        }
+        fetch(s, &id, url, &part, "the model", size, &sum, &mut say)?;
+        fs::rename(&part, models.join(file)).map_err(|e| e.to_string())
+    })();
+    if let Err(m) = result {
+        let m: String = m.chars().map(|c| if c == '"' || c == '\\' || c.is_control() { ' ' } else { c }).collect();
+        stream.write_all(format!("{{\"error\":\"{m}\"}}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Downloads with curl, continuing an earlier part, and checks the result.
+#[allow(clippy::too_many_arguments)]
+fn fetch(s: &State, id: &str, url: &str, to: &Path, label: &str, size: u64, sum: &str, say: &mut dyn FnMut(&str, u64, u64) -> io::Result<()>) -> Result<(), String> {
+    let have = || fs::metadata(to).map(|m| m.len()).unwrap_or(0);
+    if have() < size {
+        let child = Command::new("curl")
+            .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "5", "--connect-timeout", "20", "-C", "-", "-o"])
+            .arg(to).args(["--", url]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("curl could not start: {e}"))?;
+        let child = Arc::new(Mutex::new(child));
+        s.jobs.lock().unwrap().insert(id.to_string(), child.clone());
+        let code = loop {
+            if let Some(c) = child.lock().unwrap().try_wait().map_err(|e| e.to_string())? {
+                break c;
+            }
+            if say(&format!("Downloading {label}"), have(), size).is_err() {
+                let _ = child.lock().unwrap().kill();
+            }
+            thread::sleep(Duration::from_millis(400));
+        };
+        if s.jobs.lock().unwrap().remove(id).is_none() {
+            return Err("Stopped".into());
+        }
+        if !code.success() {
+            return Err(format!("The download of {label} stopped. Try again and it continues from there."));
+        }
+    }
+    let _ = say(&format!("Checking {label}"), 0, 0);
+    let out = Command::new("sha256sum").arg(to).output().map_err(|e| e.to_string())?;
+    if !String::from_utf8_lossy(&out.stdout).trim_start_matches('\\').starts_with(sum) {
+        let _ = fs::remove_file(to);
+        return Err(format!("The download of {label} was damaged. Try again."));
+    }
+    Ok(())
+}
+
+fn local_stop(s: &State) {
+    if let Some(mut l) = s.local.lock().unwrap().take() {
+        let _ = l.child.kill();
+        let _ = l.child.wait();
+    }
+}
+
+fn healthy(port: u16) -> bool {
+    let Ok(mut c) = TcpStream::connect(("127.0.0.1", port)) else { return false };
+    let _ = c.set_read_timeout(Some(Duration::from_secs(2)));
+    let mut b = [0u8; 12];
+    c.write_all(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").is_ok() && c.read_exact(&mut b).is_ok() && &b[9..] == b"200"
+}
+
+/// Opens the model if it is not open yet, and returns its address and the key that only Trine knows.
+fn local_start(s: &State, file: &str, context: u32) -> Result<String, String> {
+    let _one = s.local_starting.lock().unwrap();
+    let answer = |port: u16, key: &str| format!("{{\"url\":\"http://127.0.0.1:{port}/v1\",\"key\":\"{key}\"}}");
+    if let Some(l) = s.local.lock().unwrap().as_mut() {
+        if l.file == file && l.child.try_wait().is_ok_and(|c| c.is_none()) {
+            return Ok(answer(l.port, &l.key));
+        }
+    }
+    local_stop(s);
+    let (model, engine, log) = (s.dir.join("models").join(file), s.dir.join(ENGINE), s.dir.join("engine-log.txt"));
+    if !model_name(file) || !model.is_file() || !engine.join("llama-server").exists() {
+        return Err("This model is not on this computer any more. Download it again in Settings, Local AI.".into());
+    }
+    // The graphics card first. Without a working one, the processor does it.
+    for cpu in [false, true] {
+        let port = TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
+        let key = random_token();
+        let out = fs::File::create(&log).map_err(|e| e.to_string())?;
+        let mut c = Command::new(engine.join("llama-server"));
+        c.arg("-m").arg(&model).args(["--host", "127.0.0.1", "--port", &port.to_string(), "-c", &context.to_string()]);
+        c.args(["-np", "1", "--poll", "0", "--cache-ram", "0", "--no-ui", "--no-slots", "--offline", "--sleep-idle-seconds", "300"]);
+        if cpu {
+            c.args(["--device", "none"]);
+        }
+        let child = c.env("LLAMA_API_KEY", &key).stdin(Stdio::null()).stderr(out.try_clone().map_err(|e| e.to_string())?).stdout(out).spawn().map_err(|e| format!("The engine could not start: {e}"))?;
+        *s.local.lock().unwrap() = Some(Local { child, file: file.to_string(), port, key: key.clone() });
+        for _ in 0..3000 {
+            if healthy(port) {
+                return Ok(answer(port, &key));
+            }
+            match s.local.lock().unwrap().as_mut() {
+                None => return Err("Stopped".into()),
+                Some(l) => {
+                    if l.child.try_wait().is_ok_and(|c| c.is_some()) {
+                        break;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        local_stop(s);
+    }
+    let said = fs::read(&log).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+    let last = said.lines().rev().find(|l| l.contains(" E ") || l.contains("error")).or(said.lines().last()).unwrap_or("It may need more free memory.");
+    Err(format!("The model could not be opened. {}", tail(last, 300)))
+}
+
+fn run_job(mut stream: &TcpStream, s: &Arc<State>, id: &str, mut cmd: Command, stdin: &[u8], http: bool) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
+    hide_console(&mut cmd);
+    let mut child = match cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(c) => c,
+        Err(e) => return reply(stream, "502 Bad Gateway", text, format!("Could not start the helper program: {e}").as_bytes()),
+    };
+    let mut input = child.stdin.take().expect("stdin");
+    let mut out = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut err = child.stderr.take().expect("stderr");
+    let stdin = stdin.to_vec();
+    thread::spawn(move || {
+        let _ = input.write_all(&stdin);
+    });
+    let errors = thread::spawn(move || {
+        let mut v = Vec::new();
+        let _ = err.read_to_end(&mut v);
+        String::from_utf8_lossy(&v).trim().to_string()
+    });
+    let child = Arc::new(Mutex::new(child));
+    if !id.is_empty() {
+        s.jobs.lock().unwrap().insert(id.to_string(), child.clone());
+    }
+
+    let mut started = false;
+    let mut status = 200;
+    if http {
+        status = read_status(&mut out)?;
+    }
+    let mut buf = [0u8; 16 * 1024];
+    let copied = (|| -> io::Result<()> {
+        if status == 0 {
+            return Ok(());
+        }
+        loop {
+            let n = out.read(&mut buf)?;
+            if n == 0 {
+                // An HTTP reply may legitimately have an empty body.
+                if http && !started {
+                    started = true;
+                    start_stream(stream, status)?;
+                }
+                return Ok(());
+            }
+            if !started {
+                started = true;
+                start_stream(stream, status)?;
+            }
+            stream.write_all(&buf[..n])?;
+            stream.flush()?;
+        }
+    })();
+    if copied.is_err() {
+        let _ = child.lock().unwrap().kill();
+    }
+    let _ = child.lock().unwrap().wait();
+    s.jobs.lock().unwrap().remove(id);
+    let message = errors.join().unwrap_or_default();
+    if !started {
+        let m = if message.is_empty() { "No answer was received.".to_string() } else { tail(&message, 600) };
+        return reply(stream, "502 Bad Gateway", text, m.as_bytes());
+    }
+    copied
+}
+
+/// Reads curl's `include` output up to the final response's blank line.
+/// Returns 0 when there was no response at all.
+fn read_status(out: &mut impl BufRead) -> io::Result<u16> {
+    loop {
+        let mut status = 0;
+        let mut first = true;
+        loop {
+            let mut line = Vec::new();
+            if out.read_until(b'\n', &mut line)? == 0 {
+                return Ok(0);
+            }
+            let line = String::from_utf8_lossy(&line).trim_end().to_string();
+            if first {
+                status = line.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(502);
+                first = false;
+            }
+            if line.is_empty() {
+                break;
+            }
+        }
+        if status >= 200 {
+            return Ok(status);
+        }
+    }
+}
+
+fn quote(v: &str) -> String {
+    let clean: String = v.chars().filter(|c| !c.is_control()).collect();
+    format!("\"{}\"", clean.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// https anywhere; plain http only on this machine or the local network.
+fn url_allowed(url: &str) -> bool {
+    if url.starts_with("https://") {
+        return true;
+    }
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.contains('@') {
+        return false;
+    }
+    if authority.starts_with("[::1]") {
+        return true;
+    }
+    let host = authority.split(':').next().unwrap_or("");
+    if host == "localhost" {
+        return true;
+    }
+    host.parse::<std::net::Ipv4Addr>().map(|ip| ip.is_loopback() || ip.is_private()).unwrap_or(false)
+}
+
+// ---------------------------------------------------------------- files
+
+fn data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("TRINE_DATA") {
+        return d.into();
+    }
+    #[cfg(windows)]
+    {
+        PathBuf::from(std::env::var_os("APPDATA").unwrap_or_else(|| ".".into())).join("Trine")
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home().join(".local/share"))
+            .join("trine")
+    }
+}
+
+#[cfg(not(windows))]
+fn home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| ".".into())
+}
+
+fn data_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let ok = !name.is_empty() && name.len() < 80 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    ok.then(|| dir.join(format!("{name}.json")))
+}
+
+/// Atomic write, readable only by the current user.
+fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let part = path.with_extension(format!("part{}", N.fetch_add(1, Ordering::Relaxed)));
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut f = options.open(&part)?;
+    f.write_all(bytes)?;
+    f.sync_data()?;
+    drop(f);
+    fs::rename(&part, path)
+}
+
+#[allow(unused_variables)]
+fn restrict(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode));
+    }
+}
+
+fn clear_tmp(dir: &Path) {
+    for e in fs::read_dir(dir.join("tmp")).into_iter().flatten().flatten() {
+        if e.path().is_file() {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+// ---------------------------------------------------------------- system
+
+/// Std's hasher keys are seeded from the operating system's random source.
+fn random_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    #[cfg(unix)]
+    {
+        let mut b = [0u8; 24];
+        if fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok() {
+            return b.iter().map(|x| format!("{x:02x}")).collect();
+        }
+    }
+    (0..4u64)
+        .map(|i| {
+            // A new thread gets freshly seeded keys instead of incremented ones.
+            thread::spawn(move || {
+                let mut h = RandomState::new().build_hasher();
+                h.write_u64(i);
+                format!("{:016x}", h.finish())
+            })
+            .join()
+            .unwrap_or_default()
+        })
+        .collect()
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
+}
+
+fn tail(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    s.chars().skip(n.saturating_sub(max)).collect()
+}
+
+fn running_instance(dir: &Path) -> Option<(u16, String)> {
+    let saved = fs::read_to_string(dir.join("session")).ok()?;
+    let (port, token) = saved.split_once('\n')?;
+    let port: u16 = port.parse().ok()?;
+    let mut c = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(400)).ok()?;
+    c.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    write!(c, "GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Trine-Token: {token}\r\n\r\n").ok()?;
+    let mut answer = String::new();
+    c.read_to_string(&mut answer).ok()?;
+    answer.ends_with("trine").then(|| (port, token.to_string()))
+}
+
+/// Finds a program on PATH, plus the per-user folders installers use.
+fn find_program(name: &str) -> Option<PathBuf> {
+    // The setup window writes down where an installer put the helper.
+    if matches!(name, "claude" | "codex" | "agy") {
+        if let Some(p) = fs::read_to_string(data_dir().join(format!("{name}.path"))).ok().map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) {
+            return Some(p);
+        }
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    #[cfg(windows)]
+    {
+        if let Some(h) = std::env::var_os("USERPROFILE") {
+            dirs.push(PathBuf::from(h).join(".local").join("bin"));
+        }
+        if let Some(a) = std::env::var_os("APPDATA") {
+            dirs.push(PathBuf::from(a).join("npm"));
+        }
+    }
+    #[cfg(not(windows))]
+    for d in [".local/bin", ".npm-global/bin", ".bun/bin", ".cargo/bin"] {
+        dirs.push(home().join(d));
+    }
+    let suffixes: &[&str] = if cfg!(windows) { &[".exe", ".cmd"] } else { &[""] };
+    dirs.iter()
+        .flat_map(|d| suffixes.iter().map(move |x| d.join(format!("{name}{x}"))))
+        .find(|p| p.is_file())
+}
+
+/// Chromium-based browsers can show a page as a plain app window.
+fn app_browser() -> Option<PathBuf> {
+    if let Some(b) = std::env::var_os("TRINE_BROWSER") {
+        let p = PathBuf::from(&b);
+        return if p.is_file() { Some(p) } else { find_program(&b.to_string_lossy()) };
+    }
+    #[cfg(windows)]
+    {
+        for root in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
+            let Some(r) = std::env::var_os(root) else { continue };
+            for exe in [
+                r"Google\Chrome\Application\chrome.exe",
+                r"Microsoft\Edge\Application\msedge.exe",
+                r"BraveSoftware\Brave-Browser\Application\brave.exe",
+            ] {
+                let p = PathBuf::from(&r).join(exe);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    [
+        "google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave", "brave-browser",
+        "microsoft-edge-stable", "microsoft-edge", "vivaldi-stable", "vivaldi", "helium-browser", "thorium-browser",
+    ]
+    .iter()
+    .find_map(|n| find_program(n))
+}
+
+fn open_app(url: &str) {
+    if let Some(b) = app_browser() {
+        let mut c = Command::new(b);
+        c.arg(format!("--app={url}")).arg("--window-size=1240,820");
+        if spawn_detached(c) {
+            return;
+        }
+    }
+    open_default(url);
+}
+
+fn open_default(url: &str) {
+    #[cfg(windows)]
+    let c = {
+        let mut c = Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(not(windows))]
+    let c = {
+        let mut c = Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    if !spawn_detached(c) {
+        eprintln!("Open this address in your browser: {url}");
+    }
+}
+
+fn spawn_detached(mut c: Command) -> bool {
+    match c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+        Ok(mut child) => {
+            thread::spawn(move || child.wait());
+            // Give a second, short-lived instance time to hand the link over.
+            thread::sleep(Duration::from_millis(150));
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+#[allow(unused_variables)]
+fn hide_console(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+}
+
+#[cfg(windows)]
+fn install() {
+    println!("On Windows, right-click trine.exe and choose Pin to Start or Pin to taskbar.");
+}
+
+#[cfg(not(windows))]
+fn install() {
+    let run = || -> io::Result<PathBuf> {
+        let bin = home().join(".local/bin");
+        let apps = home().join(".local/share/applications");
+        let icons = home().join(".local/share/icons/hicolor/scalable/apps");
+        for d in [&bin, &apps, &icons] {
+            fs::create_dir_all(d)?;
+        }
+        let me = std::env::current_exe()?;
+        let target = bin.join("trine");
+        if me != target {
+            let part = bin.join(".trine-new");
+            fs::copy(&me, &part)?;
+            restrict(&part, 0o755);
+            fs::rename(&part, &target)?;
+        }
+        fs::write(icons.join("trine.svg"), ICON)?;
+        fs::write(
+            apps.join("trine.desktop"),
+            format!(
+                "[Desktop Entry]\nType=Application\nName=Trine\nComment=ChatGPT, Claude, Gemini and local AI in one place\nExec=\"{}\"\nIcon=trine\nCategories=Network;Utility;\nTerminal=false\n",
+                target.display()
+            ),
+        )?;
+        Ok(target)
+    };
+    match run() {
+        Ok(p) => println!("Installed to {}. Trine is now in your app launcher.", p.display()),
+        Err(e) => {
+            eprintln!("Install failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urls() {
+        for ok in ["https://api.openai.com/v1", "http://localhost:11434/v1", "http://127.0.0.1:1234", "http://192.168.1.4:11434", "http://[::1]:80/"] {
+            assert!(url_allowed(ok), "{ok}");
+        }
+        for no in ["http://example.com", "file:///etc/passwd", "http://localhost@evil.com/", "http://127.0.0.1.evil.com/", "ftp://127.0.0.1"] {
+            assert!(!url_allowed(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn names_cannot_escape() {
+        let d = Path::new("/x");
+        assert!(data_file(d, "chat-ab12").is_some());
+        for bad in ["", "../a", "a/b", "a.b", "a\\b"] {
+            assert!(data_file(d, bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn config_quoting() {
+        assert_eq!(quote("a\"b\\c\nurl = x"), "\"a\\\"b\\\\curl = x\"");
+    }
+
+    #[test]
+    fn skips_interim_responses() {
+        let mut r = io::Cursor::new(b"HTTP/1.1 103 Early\r\nLink: x\r\n\r\nHTTP/1.1 429 No\r\nA: b\r\n\r\nbody".to_vec());
+        assert_eq!(read_status(&mut r).unwrap(), 429);
+        let mut rest = String::new();
+        r.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "body");
+    }
+}

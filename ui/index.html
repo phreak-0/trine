@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#0c1c22">
+<title>Trine</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="wall" aria-hidden="true">
+  <svg viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">
+    <defs>
+      <linearGradient id="g0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--w0)"/><stop offset="1" style="stop-color:var(--w1)"/></linearGradient>
+      <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--w2)"/><stop offset=".75" style="stop-color:var(--w1)"/></linearGradient>
+      <linearGradient id="g2" x1="1" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--w3)"/><stop offset=".6" style="stop-color:var(--w2)"/><stop offset="1" style="stop-color:var(--w1)"/></linearGradient>
+      <linearGradient id="g3" x1="0" y1="0" x2="1" y2=".6"><stop offset="0" style="stop-color:var(--w1)"/><stop offset="1" style="stop-color:var(--w0)"/></linearGradient>
+    </defs>
+    <rect width="1600" height="1000" fill="url(#g0)"/>
+    <path d="M0 420C260 250 470 300 720 430S1240 640 1600 330V1000H0Z" fill="url(#g1)"/>
+    <path d="M0 700C240 520 420 560 690 640S1230 760 1600 520V1000H0Z" fill="url(#g2)"/>
+    <path d="M0 860C330 720 610 800 880 850S1350 900 1600 760V1000H0Z" fill="url(#g3)"/>
+  </svg>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="lenses"></defs></svg>
+
+<div id="app">
+  <div id="fade" aria-hidden="true"></div>
+  <aside id="side" class="glass" aria-label="Chats"></aside>
+  <div id="scrim"></div>
+  <main id="main">
+    <div class="float left"><button class="glass round only-small" id="openSide" aria-label="Open chats"></button></div>
+    <div class="float right"><button class="glass round" id="chatMenu" aria-label="Chat options" hidden></button></div>
+    <div id="scroll"><div id="thread" role="log" aria-live="off"></div></div>
+    <div id="dock">
+      <button class="glass round" id="toEnd" aria-label="Scroll to the newest message" hidden></button>
+      <form id="composer" class="glass">
+        <div id="chips"></div>
+        <textarea id="input" rows="2" placeholder="Ask anything" aria-label="Message"></textarea>
+        <div class="tools">
+          <button type="button" id="attach" class="icon" aria-label="Add files"></button>
+          <button type="button" id="phone" class="icon" aria-label="Let the AI use this phone" aria-pressed="false" hidden></button>
+          <button type="button" id="skills" class="icon" aria-label="Skills" title="Skills" aria-haspopup="menu" aria-pressed="false" hidden></button>
+          <button type="button" id="model" class="pill" aria-haspopup="menu"></button>
+          <span id="hint"></span>
+          <button type="button" id="halt" class="icon" aria-label="Stop the answer" title="Stop the answer" hidden></button>
+          <button type="submit" id="send" aria-label="Send"></button>
+        </div>
+      </form>
+    </div>
+  </main>
+</div>
+<div id="layer"></div>
+<div id="toast" role="status"></div>
+<input type="file" id="file" multiple hidden>
+<script src="/core.js"></script>
+<script src="/skills.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

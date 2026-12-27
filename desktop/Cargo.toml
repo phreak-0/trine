@@ -1,0 +1,16 @@
+[package]
+name = "trine"
+version = "4.1.0"
+edition = "2021"
+description = "ChatGPT, Claude, Gemini and local AI in one light client"
+
+# No dependencies on purpose: the whole app is the Rust standard library
+# plus the browser engine and curl that are already on the machine.
+[dependencies]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

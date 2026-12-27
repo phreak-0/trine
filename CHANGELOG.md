@@ -1,0 +1,60 @@
+# Changelog
+
+## 4.1 (25 December 2026)
+- When an AI works on your computer, you see its pointer glide to each place, on the phone and on the computer, with the picture live in between
+- Without internet the local AI answers by itself, also when you chose another AI or phone access is on. It notices Wi-Fi that leads nowhere, and the other AIs come back by themselves
+
+## 4.0 (25 December 2026)
+- Control your computer from your phone on the same Wi-Fi: see the screen, click, type, and send files both ways
+- Give an AI a task on your computer. It asks before it sends, buys, deletes or installs something
+- Skills for Claude on Android, Windows and Linux, with REA built in, a list of good ones, and installing by command or link
+- On a computer, the skills you already have in Claude Code are there too
+
+## 3.7 (25 December 2026)
+- Tables on phones no longer split words in the middle
+
+## 3.6 (25 December 2026)
+- Android: downloads show a notification with progress, time left and Cancel
+- Android: a model download goes on when Trine is swiped away, waits when the internet drops, and picks up again after the app was closed
+- Settings to let Trine run in the background
+- Removed the "bigger message box" arrow
+
+## 3.5 (25 December 2026)
+- A delete button on every chat, with the yes or no at the top of the screen
+
+## 3.4 (25 December 2026)
+- Code has a clear box with its language and a Copy button, also in lists and in your own messages
+- The command an AI wants to run is shown in its own box
+
+## 3.3 (24 December 2026)
+- Fixed labels that wrapped badly on the Security page and with large text
+
+## 3.2 (24 December 2026)
+- Android: approve commands with your fingerprint, and lock the app with it
+- Choose how often an AI has to ask: once per answer, every time or never
+
+## 3.1 (24 December 2026)
+- Real blur is back on panels, menus and the message box
+
+## 3.0 (24 December 2026)
+- New design, new typeface and new logo
+- Android: tools that the AI can download when you allow it, such as an APK builder, an EXE builder, Python, Node.js and Java
+- The question for permission appears under the status bar
+
+## 2.6 (24 December 2026)
+- Fixed crashes with local AI on Android
+- Local AI button in the side panel
+
+## 2.5 (24 December 2026)
+- Local AI on Android, Windows and Linux, with different models for phones and computers
+
+## 2.4 (24 December 2026)
+- The first version kept of the 2.x series: every AI in one chat and one interface, with no web pages inside the app
+- Android: sign in on the phone itself, and phone access for files, alarms and apps
+- Import of older chats
+
+## 1.2 (24 December 2026)
+- Sign in to each AI with its own account
+
+## 1.0 (24 December 2026)
+- First version: Auto, shared memory, themes and glass, with API keys
