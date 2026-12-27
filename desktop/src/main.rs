@@ -87,8 +87,14 @@ fn main() {
         _ => {}
     }
 
+    // After an update the new version goes on where the old one was, with the same window.
+    let resume = std::env::var(RESUME).ok().filter(|t| t.len() >= 32);
+    std::env::remove_var(RESUME);
+    let _ = PROGRAM.set(std::env::current_exe().unwrap_or_default());
+
     // Already running? Open another window on the same instance.
-    if let Some((port, token)) = running_instance(&dir) {
+    if resume.is_some() {
+    } else if let Some((port, token)) = running_instance(&dir) {
         open_app(&format!("http://127.0.0.1:{port}/?k={token}"));
         return;
     }
@@ -98,12 +104,12 @@ fn main() {
         .expect("could not open a local port");
     let port = listener.local_addr().expect("local address").port();
     let state = Arc::new(State {
-        token: random_token(),
+        token: resume.clone().unwrap_or_else(random_token),
         port,
         dir,
         jobs: Mutex::new(HashMap::new()),
         windows: AtomicUsize::new(0),
-        seen_window: AtomicBool::new(false),
+        seen_window: AtomicBool::new(resume.is_some()),
         link: Link::default(),
         local: Mutex::new(None),
         local_starting: Mutex::new(()),
@@ -113,7 +119,12 @@ fn main() {
     let _ = write_private(&state.dir.join("session"), format!("{port}\n{}", state.token).as_bytes());
 
     let url = format!("http://127.0.0.1:{port}/?k={}", state.token);
-    if std::env::var_os("TRINE_NO_WINDOW").is_some() {
+    if resume.is_some() {
+        if std::env::var_os("TRINE_NO_WINDOW").is_none() {
+            let s = state.clone();
+            thread::spawn(move || quit_when_closed(s));
+        }
+    } else if std::env::var_os("TRINE_NO_WINDOW").is_some() {
         println!("{url}");
         let _ = io::stdout().flush();
     } else {
@@ -324,6 +335,12 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             s.link.replies.lock().unwrap().clear();
             s.link.inbox.lock().unwrap().clear();
             reply(&stream, "200 OK", text, b"")
+        }
+        ("GET", "/api/update") => reply(&stream, "200 OK", text, if can_update() { b"linux" } else { b"" }),
+        ("POST", "/api/update") => update(&stream, s, &req),
+        ("POST", "/api/restart") => {
+            reply(&stream, "200 OK", text, b"")?;
+            restart(s)
         }
         ("POST", "/api/tell") => {
             let body = String::from_utf8_lossy(&req.body).to_string();
@@ -774,6 +791,86 @@ fn link_send(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
         s.link.replies.lock().unwrap().insert(id.to_string(), phone);
     }
     reply(stream, "200 OK", "text/plain", b"")
+}
+
+// ---------------------------------------------------------------- updates
+
+const RESUME: &str = "TRINE_RESUME";
+const RELEASES: &str = match option_env!("TRINE_TEST_RELEASES") {
+    Some(t) => t,
+    None => "https://github.com/phreak-0/trine/releases/download",
+};
+/// Where this program is. Asked for at the start, because the answer changes once the file is replaced.
+static PROGRAM: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn can_update() -> bool {
+    let Some(me) = PROGRAM.get() else { return false };
+    let Some(folder) = me.parent() else { return false };
+    let probe = folder.join(format!(".trine-{}", std::process::id()));
+    let ok = cfg!(all(target_os = "linux", target_arch = "x86_64")) && fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(probe);
+    ok
+}
+
+/// Gets a version from the project's own page, checks it and puts it in the place of this program.
+/// The window has already checked the signature of the note that the size and checksum come from.
+fn update(mut stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
+    let body = String::from_utf8_lossy(&req.body).to_string();
+    let l: Vec<&str> = body.lines().collect();
+    let number = |t: &str| !t.is_empty() && t.len() < 20 && t.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    if l.len() != 3 || !number(l[0]) || !(1..200_000_000).contains(&l[1].parse::<u64>().unwrap_or(0)) || l[2].len() != 64 || !l[2].bytes().all(|b| b.is_ascii_hexdigit()) {
+        return reply(stream, "400 Bad Request", "text/plain; charset=utf-8", b"This update is not valid.");
+    }
+    start_stream(stream, 200)?;
+    let mut say = |what: &str, have: u64, total: u64| -> io::Result<()> {
+        stream.write_all(format!("{{\"what\":\"{what}\",\"have\":{have},\"total\":{total}}}\n").as_bytes())?;
+        stream.flush()
+    };
+    let part = s.dir.join(format!("update-{}.part", l[0]));
+    let result = (|| -> Result<(), String> {
+        for f in fs::read_dir(&s.dir).map_err(|e| e.to_string())?.flatten() {
+            if f.file_name().to_string_lossy().starts_with("update-") && f.path() != part {
+                let _ = fs::remove_file(f.path());
+            }
+        }
+        fetch(s, req.header("x-job"), &format!("{RELEASES}/v{}/trine-linux.tar.gz", l[0]), &part, "the update", l[1].parse().unwrap(), l[2], &mut say)?;
+        let me = PROGRAM.get().ok_or("Trine does not know where it is.")?;
+        let new = me.with_file_name(".trine-new");
+        let _ = fs::remove_file(&new);
+        // Straight into one file, so that nothing in the archive can choose where it goes.
+        let out = fs::File::create(&new).map_err(|e| format!("The folder of Trine cannot be written: {e}"))?;
+        let ok = Command::new("tar").arg("xzOf").arg(&part).arg("trine").stdin(Stdio::null()).stdout(out).stderr(Stdio::null()).status().is_ok_and(|c| c.success());
+        restrict(&new, 0o755);
+        let says = Command::new(&new).arg("--version").stdin(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+        if !ok || !(says == format!("Trine {}", l[0]) || says == format!("Trine {}.0", l[0])) {
+            let _ = fs::remove_file(&new);
+            return Err("The new version does not start on this computer, so the old one stays.".into());
+        }
+        let _ = fs::remove_file(&part);
+        fs::rename(&new, me).map_err(|e| e.to_string())
+    })();
+    if let Err(m) = result {
+        let m: String = m.chars().map(|c| if c == '"' || c == '\\' || c.is_control() { ' ' } else { c }).collect();
+        stream.write_all(format!("{{\"error\":\"{m}\"}}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
+/// Becomes the new version. The process stays the same, only the program in it changes.
+#[cfg(unix)]
+fn restart(s: &Arc<State>) -> io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let me = PROGRAM.get().cloned().unwrap_or_default();
+    for (_, job) in s.jobs.lock().unwrap().drain() {
+        let _ = job.lock().unwrap().kill();
+    }
+    local_stop(s);
+    thread::sleep(Duration::from_millis(250));
+    Err(Command::new(me).env(RESUME, &s.token).exec())
+}
+#[cfg(not(unix))]
+fn restart(_: &Arc<State>) -> io::Result<()> {
+    Ok(())
 }
 
 // ---------------------------------------------------------------- local AI

@@ -307,3 +307,5 @@ html[data-still] *{animation:none!important;transition:none!important}
 .spin{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--rim);border-top-color:var(--soft);animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
 #remote.own .view{touch-action:auto;cursor:default}
 #remote .view[hidden]{display:none}#remote.own .steps{max-height:none}#remote.own .view[hidden]+.steps{flex:1}
+.me.up{color:var(--ink)}.me.up[hidden]{display:none}.news{margin:0 0 14px;padding-left:20px;display:grid;gap:6px;line-height:1.45}
+.meter{height:4px;border-radius:2px;background:var(--raise);overflow:hidden;margin:4px 0 16px}.meter[hidden]{display:none}.meter i{display:block;height:100%;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .3s}

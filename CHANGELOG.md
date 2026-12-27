@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.3 (27 December 2026)
+- Trine updates itself from GitHub: it looks once a day, shows what is new, and installs it when you say so
+- Every update has to carry Trine's own signature. Anything else is refused, and the old version stays
+- Works on Android, Windows and Linux. On a computer the window goes on by itself with the new version
+
 ## 4.2 (27 December 2026)
 - The phone finds your computer by itself. Check that both show the same number and say yes, with no code to type
 - The computer now connects to the phone, so a firewall on the computer is no longer in the way

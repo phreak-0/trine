@@ -910,6 +910,24 @@ final class Helpers {
         for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
     }
 
+    /** Gets a new version of Trine itself. The interface has already checked who signed the checksum, and Android checks the app again. */
+    File update(String id, String version, long size, String sum, Out out) throws Exception {
+        if (!version.matches("\\d+(\\.\\d+){1,2}") || !sum.matches("[0-9a-f]{64}")) throw new IOException("This update is not valid.");
+        File[] old = dir.listFiles();
+        File f = new File(dir, "trine-" + version + ".update");
+        if (old != null) for (File x : old) if (x.getName().endsWith(".update") && !x.equals(f)) x.delete();
+        if (f.length() != size || !sum.equals(hash(f, "SHA-256"))) {
+            if (f.length() >= size) Files.deleteIfExists(f.toPath());
+            download(id, "https://github.com/phreak-0/trine/releases/download/v" + version + "/Trine.apk", f, "the update", out, 2);
+            progress(out, "Checking the update", 0, 0);
+            if (!sum.equals(hash(f, "SHA-256"))) {
+                Files.deleteIfExists(f.toPath());
+                throw new IOException("The download of the update was damaged. Try again.");
+            }
+        }
+        return f;
+    }
+
     static String hash(File f, String type) throws Exception {
         MessageDigest d = MessageDigest.getInstance(type);
         try (InputStream in = new FileInputStream(f)) {

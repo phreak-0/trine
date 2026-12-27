@@ -189,6 +189,7 @@ function buildSide() {
     el('div.brand', {}, mark(), el('span', {}, 'Trine'), iconBtn('plus', 'New chat (Alt+N)', () => openChat(null))),
     el('label.search', {}, icon('search'), input),
     el('div', { id: 'list' }),
+    el('button.me.local-ai.up', { type: 'button', id: 'upBtn', hidden: true, onclick: () => updateCard() }),
     el('button.me.local-ai', { type: 'button', id: 'pcBtn', onclick: () => remote() }),
     Host.local && el('button.me.local-ai', { type: 'button', id: 'localBtn', onclick: () => settings('local') }),
     el('button.me', { type: 'button', id: 'me', onclick: () => settings() })].filter(Boolean));
@@ -200,7 +201,7 @@ function drawLocal() {
   b.replaceChildren(icon('chip'), el('div', {}, el('b', {}, 'Local AI'), el('small', {}, st?.busy ? st.text : m ? `${m.name}, offline` : 'Free, works offline')), icon('next'));
 }
 function drawPc() { $('#pcBtn')?.replaceChildren(icon('pc'), el('div', {}, el('b', {}, OWN ? 'This computer' : 'My computer'), el('small', {}, OWN ? 'Let an AI use it for you' : S.link.address ? 'See it and control it' : 'Control it from here')), icon('next')); }
-function drawMe() { drawLocal(); drawPc(); $('#me').replaceChildren(el('i.face', { style: 'font-style:normal' }, (S.name || 'T')[0].toUpperCase()), el('b', {}, S.name || 'Settings'), icon('gear')); }
+function drawMe() { drawLocal(); drawPc(); drawUpdate(); $('#me').replaceChildren(el('i.face', { style: 'font-style:normal' }, (S.name || 'T')[0].toUpperCase()), el('b', {}, S.name || 'Settings'), icon('gear')); }
 async function search(q) {
   query = q.trim().toLowerCase(); hits = null; const run = ++searchRun; drawList(); if (query.length < 2) return;
   await new Promise(r => setTimeout(r, 300)); if (run !== searchRun) return;
@@ -811,6 +812,9 @@ const VIEWS = {
     group(line('Your name', 'Used in the greeting', el('input.field.mid', { value: S.name, 'aria-label': 'Your name', oninput: e => { S.name = e.target.value.trim(); saveS(); drawMe(); }, onchange: drawIfEmpty })),
       Host.kind === 'desktop' ? line('Enter sends the message', 'Shift+Enter adds a line. When off, Ctrl+Enter sends', toggle('Enter sends', S.enter, change(v => { S.enter = v; }))) : null),
     group(line('Show thinking', 'See the steps and the AI’s own thinking above each answer. Some AIs share more than others', toggle('Show thinking', S.think, change(v => { S.think = v; drawThread(); })))),
+    el('h3', {}, 'Updates'),
+    group(line(update ? `Trine ${update.v} is ready` : `Trine ${VERSION}`, status.update || (update ? `You have ${VERSION}` : S.updateAt ? `Up to date. Checked ${new Date(S.updateAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'), update ? btn('Update', () => updateCard(), '.main') : btn('Check now', async () => { status.update = 'Checking…'; redraw(); await checkUpdate(true); redraw(); })),
+      line('Look for updates', 'Asks GitHub once a day. Nothing about you or your chats is sent. You decide when to install', toggle('Look for updates', S.updates !== false, change(v => { S.updates = v; }))) ),
     el('h3', {}, 'Instructions for every AI'),
     el('textarea.field', { value: S.instructions, 'aria-label': 'Instructions for every AI', placeholder: 'For example: answer in Romanian, keep it short, I use Arch Linux.', oninput: e => { S.instructions = e.target.value; saveS(); } }),
     Host.kind === 'desktop' ? [el('h3', {}, 'Shortcuts'), group(...[['New chat', 'Alt+N'], ['Switch model', 'Alt+M'], ['Search', 'Ctrl+K'], ['Settings', 'Ctrl+,']].map(([a, b]) => line(a, '', b)))] : null].flat(),
@@ -951,7 +955,7 @@ const VIEWS = {
       line('Restore a backup', 'Adds to what is already here', btn('Choose file', () => pickFiles(async l => { await bringIn(l, redraw); if (status.import) toast(status.import.text); }, '.json,application/json')))),
     canShortcut ? group(line('Add Trine to the Start menu and desktop', 'Keep Trine.exe where it is afterwards', btn('Add', async () => { try { await Host.shortcut(); toast('Added'); } catch { toast('That did not work. Right-click Trine.exe and pin it instead.'); } }))) : null,
     group(line('Delete every chat', `${num(index.length)} on this device`, btn('Delete', () => confirmBox('Delete every chat?', 'All chats on this device will be removed. This cannot be undone.', 'Delete everything', async () => { for (const x of [...index]) { gone[x.id] = Date.now(); library.drop(x.id); await Host.del('chat-' + x.id); } save('gone', () => gone); index = []; cache.clear(); syncSoon(); saveIndex(); openChat(null); }), '.bad'))),
-    el('p', { style: 'margin-top:14px' }, 'Trine 4.2. An independent app, not made by OpenAI, Anthropic or Google.')],
+    el('p', { style: 'margin-top:14px' }, `Trine ${VERSION}. An independent app, not made by OpenAI, Anthropic or Google.`)],
 };
 const drawIfEmpty = () => { if (!chat?.messages.length) drawThread(); drawPill(); };
 
@@ -1350,6 +1354,30 @@ function skillsPane() {
     el('p.quiet', {}, 'REA works best with phone access and “Run commands” on, because it needs its own tools. In a normal chat it can only advise.')].flat();
 }
 
+/* ------------------------------------------------------------ updates */
+let update = null, updating = null;
+const drawUpdate = () => { const b = $('#upBtn'); if (!b) return; b.hidden = !update; if (update) b.replaceChildren(icon('down'), el('div', {}, el('b', {}, `Update to ${update.v}`), el('small', {}, updating || 'See what is new')), icon('next')); };
+async function checkUpdate(asked) {
+  delete status.update; try { update = await findUpdate(AbortSignal.timeout(30000)); S.updateAt = Date.now(); saveS(); } catch (e) { if (asked) status.update = /signed/.test(e.message) ? e.message : 'Could not check. Look at the internet connection and try again.'; }
+  drawUpdate(); if (asked && update) updateCard(); return update;
+}
+/** Once a day, some time after the start, and never while the battery is low. */
+function updateLater() { setTimeout(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 72e6) checkUpdate(); }, 8000); setInterval(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 864e5) checkUpdate(); }, 36e5); }
+async function updateCard() {
+  if (!update) return; const n = update, kind = await Host.updateKind().catch(() => ''), f = n.files?.[kind], bar = el('div.meter', { hidden: true }, el('i')), text = el('p.quiet', {}, f ? `${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB from GitHub. Your chats and settings stay.` : 'This copy cannot replace itself. Get the new one from GitHub.'), row = el('div.row-btns');
+  const stop = new AbortController(), fail = m => { text.textContent = m; bar.hidden = true; updating = null; drawUpdate(); row.replaceChildren(btn('Later', closeLayer), btn('Try again', go, '.main')); };
+  const finish = async () => { if (running.size) { text.textContent = 'The new version is in place. An answer is still being written.'; return row.replaceChildren(btn('Later', closeLayer), btn('Restart now', () => { running.clear(); finish(); }, '.main')); } row.replaceChildren(); text.textContent = 'Starting the new version…'; try { await Host.restart(); } catch (e) { text.textContent = e.message; } };
+  async function go() {
+    row.replaceChildren(btn('Cancel', () => { stop.abort(); closeLayer(); })); bar.hidden = false; updating = 'Downloading'; drawUpdate();
+    try {
+      await Host.update(n, f, { signal: stop.signal, onEvent: e => { text.textContent = e.total ? `${e.what}, ${Math.round(e.have / e.total * 100)}%` : e.what; bar.firstChild.style.transform = `scaleX(${e.total ? e.have / e.total : 1})`; } });
+      updating = null; drawUpdate(); bar.hidden = true; if (Host.restart) return finish(); text.textContent = 'Android now asks whether to install it. Trine closes while it does.'; row.replaceChildren(btn('Close', closeLayer), btn('Ask again', go, '.main'));
+    } catch (e) { updating = null; drawUpdate(); if (e.name === 'AbortError') return; fail(e.message); }
+  }
+  row.append(btn('Later', closeLayer), f ? btn('Update now', go, '.main') : btn('Open GitHub', () => Host.open(REPO + '/releases/latest'), '.main'));
+  card([el('h2', {}, `Trine ${n.v}`), el('ul.news', {}, (n.news || []).slice(0, 8).map(t => el('li', {}, String(t)))), text, bar, row], 460);
+}
+
 /* ------------------------------------------------------------ this computer, used from the phone */
 const OFF = 'Turn on “Let my phone control this computer” in Trine on the PC first.';
 let usedAt = 0, usedBar = null, outbox = [];
@@ -1573,7 +1601,7 @@ window.trineBack = () => { if (islandNo()) return true; const sh = $('.sheet.in 
   let sx = 0, sy = 0, st = 0; const wide = n => { for (; n && n !== document.body; n = n.parentElement) if (n.scrollWidth > n.clientWidth + 4 && /auto|scroll/.test(getComputedStyle(n).overflowX) || n.matches?.('input[type=range],textarea')) return true; return false; };
   addEventListener('touchstart', e => { const t = e.touches[0]; sx = !R && e.touches.length === 1 && !wide(e.target) && !$('#layer').firstChild ? t.clientX : -1; sy = t.clientY; st = Date.now(); }, { passive: true });
   addEventListener('touchend', e => { if (sx < 0 || Date.now() - st > 600 || !oneColumn() || document.body.classList.contains('first')) return; const t = e.changedTouches[0], dx = t.clientX - sx; if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(t.clientY - sy) && !getSelection()?.toString()) document.body.classList.toggle('side-open', dx > 0); }, { passive: true });
-  [clis] = await Promise.all([Host.clis().catch(() => []), refreshLocal()]); drawPill(); drawIfEmpty(); A?.ready?.(); saver(); lite(); setTimeout(() => frames(30, l => { vsync = l[15]; }), 2500); linkServe().then(controlServe); loadSkills();
+  [clis] = await Promise.all([Host.clis().catch(() => []), refreshLocal()]); drawPill(); drawIfEmpty(); A?.ready?.(); saver(); lite(); setTimeout(() => frames(30, l => { vsync = l[15]; }), 2500); linkServe().then(controlServe); loadSkills(); updateLater();
   const problem = A?.lastProblem?.(); if (problem) { S.problem = problem; saveS(); toast('Trine closed by itself last time. Settings, General has the details'); }
   canShortcut = !!await Host.canShortcut?.().catch(() => false);
   if (Host.kind === 'android') { syncNow().catch(() => {}); setInterval(() => { if (!document.hidden && !low()) syncNow().catch(() => {}); }, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); }); }

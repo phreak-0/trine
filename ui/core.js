@@ -32,6 +32,8 @@ const Host = (() => {
       /** Runs setup or sign-in and passes on its progress. */
       helper: (what, name, { signal, onEvent, onId }) => this_.job(id => { onId?.(id); A[what](id, name); }, { signal, onText: lineReader(l => { try { onEvent(JSON.parse(l)); } catch {} }) }),
       request: ({ method = 'POST', url, headers = {}, body = '', signal, onText }) => this_.job(id => A.request(id, method, url, JSON.stringify(headers), body), { signal, onText }),
+      updateKind: async () => A.updateGet ? 'android' : '',
+      async update(n, f, { signal, onEvent }) { let bad = ''; const r = await this_.job(id => A.updateGet(id, n.v, String(f.size), f.sha), { signal, onText: lineReader(l => { try { onEvent(JSON.parse(l)); } catch {} }) }); if (r.status >= 300) throw new Error(r.text || bad || 'The update could not be opened.'); },
       /* Computers on this network. They call back, so that a firewall there is not in the way. */
       link: A.linkSeek && { seek: () => A.linkSeek(), found: () => { try { return JSON.parse(A.linkFound()); } catch { return []; } }, request: (pc, body, o) => this_.job(id => A.linkRequest(id, pc, body), o) },
       job(begin, { signal, onText } = {}) {
@@ -87,6 +89,14 @@ const Host = (() => {
     async open(url) { await api('open', { method: 'POST', body: url }); },
     async signIn(name, check) { const r = await api('signin', { method: 'POST', headers: { 'X-Cli': name, 'X-Job': jobId(), ...(check ? { 'X-Check': '1' } : {}) } }); return r.ok && await r.text() === 'yes'; },
     async setup(name) { const r = await api('setup', { method: 'POST', headers: { 'X-Cli': name } }); if (!r.ok) throw new Error(await r.text()); },
+    /** What this copy is, such as linux, or nothing when it cannot replace itself. */
+    updateKind: async () => (await (await api('update')).text()).trim(),
+    async update(n, f, { signal, onEvent }) {
+      let bad = ''; const read = lineReader(l => { try { const j = JSON.parse(l); if (j.error) bad = j.error; else onEvent(j); } catch {} });
+      await stream('update', {}, `${n.v}\n${f.size}\n${f.sha}`, signal, read); if (bad) throw new Error(bad);
+    },
+    /** The new version takes the place of the old one, and this window goes on with it. */
+    async restart() { await api('restart', { method: 'POST' }).catch(() => {}); for (let i = 0; i < 60; i++) { await new Promise(r => setTimeout(r, 500)); try { const r = await api('ping'); if (r.ok && await r.text() === 'trine') { location.reload(); return; } } catch {} } throw new Error('Trine was updated. Close this window and open it again.'); },
     async linkOn(id = '') { const r = await api('link/on', { method: 'POST', body: id }), t = await r.text(); if (!r.ok) throw new Error(t); return t; },
     async canShortcut() { const r = await api('shortcut'); return r.ok && await r.text() === 'yes'; },
     async shortcut() { const r = await api('shortcut', { method: 'POST' }); if (!r.ok) throw new Error(await r.text()); },
@@ -677,6 +687,21 @@ async function linkOpen(code, id, body) {
   return { q, say: (o, end) => { const n = seq++; return chain = chain.then(async ok => ok && Host.linkSend(id, await seal(code, end ? { ...o, end: 1 } : o, `r:${q.id}:${n}`) + '\n', n === 0, !!end)); } };
 }
 
+/* ------------------------------------------------------------ updates
+   A small note on GitHub says what the newest version is. It counts only with
+   the signature of the key that also signs the Android app, so nobody else can
+   offer an update, even with access to the page. */
+const VERSION = '4.3', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
+const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
+async function readNote(text, key = UPDATE_KEY) {
+  const j = JSON.parse(text), note = fromB64(j.note), k = await crypto.subtle.importKey('spki', fromB64(key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  if (!await crypto.subtle.verify('RSASSA-PKCS1-v1_5', k, fromB64(j.sig), note)) throw new Error('The update is not signed by Trine, so it was ignored.');
+  const n = JSON.parse(new TextDecoder().decode(note)); if (!/^\d+\.\d+(\.\d+)?$/.test(n.v)) throw new Error('The update has no version.'); return n;
+}
+/** The note of a newer version, or null. */
+async function findUpdate(signal) { const r = await Host.request({ method: 'GET', url: NOTE + '?' + Math.floor(Date.now() / 3e5), signal }); if (r.status !== 200) throw new Error('GitHub did not answer. Try again later.'); const n = await readNote(r.text); return newer(n.v, VERSION) ? n : null; }
+
 /* ------------------------------------------------------------ import */
 const newId = () => { const b = crypto.getRandomValues(new Uint8Array(9)); return Array.from(b, x => x.toString(36).padStart(2, '0')).join('').slice(0, 14); };
 const clean = t => String(t ?? '').replace(/\uE200.*?\uE201/gs, '').trim();
@@ -993,4 +1018,4 @@ async function pcTask(goal, pc, { signal, most = 60, settle = 650, sleep = ms =>
   throw new Error('This took too many steps, so it stopped here.');
 }
 
-if (typeof module !== 'undefined') module.exports = { pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };
+if (typeof module !== 'undefined') module.exports = { newer, readNote, VERSION, pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };

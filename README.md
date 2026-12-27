@@ -6,9 +6,9 @@
 
 **ChatGPT, Claude, Gemini and local AI in one conversation**
 
-[![Release](https://img.shields.io/github/v/release/phreak-0/trine?style=flat-square&label=release&color=111111)](https://github.com/phreak-0/trine/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/phreak-0/trine/total?style=flat-square&color=111111)](https://github.com/phreak-0/trine/releases)
-[![Stars](https://img.shields.io/github/stars/phreak-0/trine?style=flat-square&color=111111)](https://github.com/phreak-0/trine/stargazers)
+[![Release](../../raw/badges/release.svg)](https://github.com/phreak-0/trine/releases/latest)
+[![Downloads](../../raw/badges/downloads.svg)](https://github.com/phreak-0/trine/releases)
+[![Stars](../../raw/badges/stars.svg)](https://github.com/phreak-0/trine/stargazers)
 
 [**Android**](https://github.com/phreak-0/trine/releases/latest/download/Trine.apk) · [**Windows**](https://github.com/phreak-0/trine/releases/latest/download/Trine.exe) · [**Linux**](https://github.com/phreak-0/trine/releases/latest/download/trine-linux.tar.gz) · [All versions](https://github.com/phreak-0/trine/releases) · [Changelog](CHANGELOG.md)
 
@@ -41,6 +41,7 @@ Then sign in: Claude needs Pro or higher, while free ChatGPT and Google accounts
 
 ## Good to know
 
+- Trine looks on GitHub once a day for a new version and asks before it installs one. You can turn that off.
 - There is no Trine server and no tracking. Chats stay on your device, and messages go only to the AI that answers.
 - On a computer, API keys are saved in `secrets.json` **without encryption**. On Android they are encrypted.
 - An AI that controls your phone or computer can make mistakes, and text on a page can mislead it. Read what it asks, watch it, and close private things first.

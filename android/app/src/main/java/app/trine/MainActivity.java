@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     private Tools tools;
 
     private interface Job {
-        void run(Helpers.Out out);
+        void run(Helpers.Out out) throws Exception;
     }
 
     /** Work off the main thread. A mistake in one job is noted and never closes the app. */
@@ -409,7 +409,39 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
-        receive(i);
+        if (UPDATE.equals(i.getAction())) installing(i);
+        else receive(i);
+    }
+
+    private static final String UPDATE = "app.trine.UPDATE";
+
+    /** Gives Android the new version. Android itself makes sure that it comes from the same maker. */
+    private void hand(File f) throws IOException {
+        android.content.pm.PackageInstaller p = getPackageManager().getPackageInstaller();
+        for (android.content.pm.PackageInstaller.SessionInfo s : p.getMySessions()) p.abandonSession(s.getSessionId());
+        android.content.pm.PackageInstaller.SessionParams how = new android.content.pm.PackageInstaller.SessionParams(android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        how.setAppPackageName(getPackageName());
+        how.setSize(f.length());
+        int n = p.createSession(how);
+        try (android.content.pm.PackageInstaller.Session s = p.openSession(n)) {
+            try (InputStream in = new java.io.FileInputStream(f); OutputStream o = s.openWrite("trine", 0, f.length())) {
+                byte[] b = new byte[262144];
+                for (int k; (k = in.read(b)) > 0; ) o.write(b, 0, k);
+                s.fsync(o);
+            }
+            // Android fills in the answer, so this one may be changed.
+            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 : 0);
+            s.commit(android.app.PendingIntent.getActivity(this, 7, new Intent(this, MainActivity.class).setAction(UPDATE), flags).getIntentSender());
+        }
+    }
+
+    /** What Android says about the update: mostly that the user has to confirm it. */
+    private void installing(Intent i) {
+        int s = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+        if (s == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (ask != null) try { startActivity(ask); } catch (RuntimeException e) { js("toast('Android could not open the installer. Get the new version from GitHub.')"); }
+        } else if (s > 0 && s != android.content.pm.PackageInstaller.STATUS_FAILURE_ABORTED) js("toast('Android did not install the update. Get it from GitHub instead.')");
     }
 
     /** The user can turn the automatic saving off. */
@@ -1042,7 +1074,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.2, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.3, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1250,6 +1282,26 @@ public class MainActivity extends Activity {
                 WindowInsetsController c = getWindow().getInsetsController();
                 int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
                 if (c != null) c.setSystemBarsAppearance(dark ? 0 : both, both);
+            } });
+        }
+
+        /** Gets a new version and hands it to Android, which asks the user. */
+        @JavascriptInterface
+        public void updateGet(final String id, final String version, final String size, final String sum) {
+            job(id, "local", new Job() { @Override public void run(Helpers.Out out) throws Exception {
+                try {
+                    if (!getPackageManager().canRequestPackageInstalls()) {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                        throw new IOException("Allow Trine to install apps on the page that just opened, then come back and try again.");
+                    }
+                    out.send("status", Helpers.bytes("200"));
+                    File f = helpers.update(id, version, Long.parseLong(size), sum, out);
+                    Helpers.progress(out, "Opening the installer", 0, 0);
+                    hand(f);
+                    out.send("end", new byte[0]);
+                } finally {
+                    Downloads.close(id);
+                }
             } });
         }
 

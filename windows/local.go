@@ -70,6 +70,14 @@ func localInfo(w http.ResponseWriter) {
 	text(w, 200, string(b))
 }
 
+func sayTo(w http.ResponseWriter) func(map[string]any) {
+	return func(v map[string]any) {
+		b, _ := json.Marshal(v)
+		w.Write(append(b, '\n'))
+		http.NewResponseController(w).Flush()
+	}
+}
+
 func localGet(w http.ResponseWriter, r *http.Request, body string) {
 	file, address, _ := strings.Cut(body, "\n")
 	if m := modelURL.FindStringSubmatch(address); m == nil || m[1] != file || !modelOK.MatchString(file) {
@@ -79,11 +87,7 @@ func localGet(w http.ResponseWriter, r *http.Request, body string) {
 	ctx, done := job(r)
 	defer done()
 	startStream(w, 200)
-	say := func(v map[string]any) {
-		b, _ := json.Marshal(v)
-		w.Write(append(b, '\n'))
-		http.NewResponseController(w).Flush()
-	}
+	say := sayTo(w)
 	if err := getModel(ctx, file, address, say); err != nil {
 		m := err.Error()
 		if ctx.Err() != nil {

@@ -66,21 +66,36 @@ func main() {
 		fmt.Fprintln(os.Stderr, "Trine cannot create its data folder:", err)
 		os.Exit(1)
 	}
-	if u := running(); u != "" { // already open: show another window
+	resume := os.Getenv("TRINE_RESUME") // after an update the new version goes on with the same window
+	os.Unsetenv("TRINE_RESUME")
+	if u := running(); resume == "" && u != "" { // already open: show another window
 		openApp(u)
 		return
 	}
-	l, err := net.Listen("tcp4", "127.0.0.1:47615")
+	var l net.Listener
+	var err error
+	if resume != "" {
+		l, err = resumeAt(resume)
+		resume = resume[strings.LastIndex(resume, "/")+1:]
+	} else {
+		l, err = net.Listen("tcp4", "127.0.0.1:47615")
+	}
 	if err != nil {
 		if l, err = net.Listen("tcp4", "127.0.0.1:0"); err != nil {
 			os.Exit(1)
 		}
 	}
 	host, token = l.Addr().String(), random()
+	if resume != "" {
+		token = resume
+		seenWindow.Store(true)
+	}
 	writePrivate(filepath.Join(dir, "session"), []byte(host+"\n"+token))
 	address := "http://" + host + "/?k=" + token
 	if os.Getenv("TRINE_NO_WINDOW") != "" {
 		fmt.Println(address)
+	} else if resume != "" {
+		go quitWhenClosed()
 	} else {
 		openApp(address)
 		go quitWhenClosed()
@@ -255,6 +270,14 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		link.on.Store(false)
 		link.closeAll()
 		text(w, 200, "")
+	case "GET update":
+		text(w, 200, updateKind())
+	case "POST update":
+		update(w, r, string(body))
+	case "POST restart":
+		text(w, 200, "")
+		http.NewResponseController(w).Flush()
+		go restart()
 	case "POST tell":
 		text(w, 200, "")
 	case "GET link/next":
