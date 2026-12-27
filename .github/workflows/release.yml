@@ -1,0 +1,28 @@
+name: Release
+# Publish a release with the tag "upload" and one .tar.gz that holds up/source, up/files, up/version, up/title and up/notes.md.
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.event.release.tag_name == 'upload'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GIT_AUTHOR_NAME: ${{ github.actor }}
+      GIT_AUTHOR_EMAIL: ${{ github.actor }}@users.noreply.github.com
+      GIT_COMMITTER_NAME: ${{ github.actor }}
+      GIT_COMMITTER_EMAIL: ${{ github.actor }}@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - run: |
+          gh release download upload -p '*' -D /tmp/x && tar xf /tmp/x/*.tar.gz -C /tmp
+          V=$(cat /tmp/up/version) T=$(cat /tmp/up/title)
+          git ls-files | grep -v '^\.github/' | xargs -d '\n' rm -f
+          cp -r /tmp/up/source/. . && git add -A && git commit -qm "$T" && git tag "$V"
+          git push origin HEAD:main "refs/tags/$V"
+          gh release create "$V" /tmp/up/files/* --verify-tag --title "$T" --notes-file /tmp/up/notes.md --latest
+          gh release delete upload --yes --cleanup-tag
