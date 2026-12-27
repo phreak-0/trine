@@ -1,44 +1,64 @@
 <div align="center">
 
-<img src="ui/icon.svg" width="88" alt="Trine logo">
+<img src="ui/icon.svg" width="96" alt="Trine logo">
 
 # Trine
 
-**ChatGPT, Claude, Gemini and local AI in one conversation.**
+### ChatGPT, Claude, Gemini and local AI in one conversation
 
-Android · Windows · Linux
+[![Release](https://img.shields.io/github/v/release/phreak-0/trine?style=flat-square&label=release&color=111111)](https://github.com/phreak-0/trine/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/phreak-0/trine/total?style=flat-square&color=111111)](https://github.com/phreak-0/trine/releases)
+[![Stars](https://img.shields.io/github/stars/phreak-0/trine?style=flat-square&color=111111)](https://github.com/phreak-0/trine/stargazers)
+![Platforms](https://img.shields.io/badge/Android%20%C2%B7%20Windows%20%C2%B7%20Linux-111111?style=flat-square)
 
-[Download](../../releases/latest) · [Changelog](CHANGELOG.md) · [Build it yourself](#build-it-yourself)
+[**Download**](https://github.com/phreak-0/trine/releases/latest) · [Features](#features) · [Pictures](#pictures) · [Install](#install) · [Build](#build-it-yourself) · [Changelog](CHANGELOG.md)
 
-<img src="docs/images/chat.png" alt="The same chat on a computer and on a phone">
+<br>
+
+<img src="docs/images/chat.png" alt="The same chat in Trine on a computer and on a phone">
 
 </div>
 
-Write a message and Trine sends it to the AI that suits it best. If one reaches its limit, another continues, and it knows what was said before.
+<br>
 
-## What it does
+Write a message and Trine sends it to the AI that suits it best. If one reaches its limit, another continues, and it knows what was said before. You sign in with the accounts you already have, so no API key is needed.
 
-- **One chat, every AI.** Auto picks for each message, or you choose yourself.
-- **Shared memory.** Long chats are sent as short notes plus the newest messages, so switching AI does not mean sending everything again.
-- **No API key needed.** Sign in with your own accounts. API keys work too, if you prefer them.
-- **Local AI.** Download an open model and chat offline, on the phone or the computer. It takes over by itself when the internet is gone.
-- **Your computer from your phone.** See the screen, click, type and send files both ways, or give an AI a task and watch it work. Only on the same Wi-Fi, encrypted, and only after you allow it on the computer.
-- **Skills for Claude.** REA is built in. Add others by pasting an install command such as `npx skills add owner/name`. On a computer, your Claude Code skills appear too.
-- **Phone access, only if you turn it on.** The AI can write files, set alarms and open apps on Android. You approve its commands, with your fingerprint if you like.
-- **Tools on the phone.** With your permission the AI can download an APK builder, an EXE builder, Python, Node.js or Java, and use them.
-- **Your look.** Light, dark and OLED black, themes, your own colors, glass and blur.
-- **Light.** The Linux app is under 1 MB and the Windows app about 8 MB. The Android app is about 27 MB, because the local AI engine is inside.
+## Features
+
+| | |
+|---|---|
+| **One chat, every AI** | Auto picks an AI for each message, or you choose yourself. |
+| **Shared memory** | Long chats are sent as short notes plus the newest messages, so switching AI does not mean sending everything again. |
+| **Local AI** | Download an open model and chat offline, on the phone or the computer. It takes over by itself when the internet is gone. |
+| **Your computer from your phone** | See the screen, click, type and send files both ways, or give an AI a task and watch it work. Same Wi-Fi only, encrypted, and off until you allow it. |
+| **Skills for Claude** | REA is built in. Add others with a command such as `npx skills add owner/name`. On a computer, your Claude Code skills appear too. |
+| **Phone access, if you turn it on** | The AI can write files, set alarms and open apps on Android. You approve its commands, with your fingerprint if you like. |
+| **Tools on the phone** | With your permission the AI can download an APK builder, an EXE builder, Python, Node.js or Java, and use them. |
+| **Your look** | Light, dark and OLED black, themes, your own colors, glass and blur. |
 
 ## Pictures
 
+<div align="center">
+
+**Start screen**
+
 <img src="docs/images/home.png" alt="The start screen on a computer and on a phone">
+
+**Themes and glass**
+
 <img src="docs/images/themes.png" alt="The appearance settings on a computer and on a phone">
 
-The chats in the pictures are examples.
+<sub>Each picture shows the desktop app with the Android app in front. The chats are examples.</sub>
+
+</div>
 
 ## Install
 
-Get the files from [Releases](../../releases/latest).
+| System | File | Size |
+|---|---|---|
+| **Android** 8 or newer, 64-bit | [Trine.apk](https://github.com/phreak-0/trine/releases/latest/download/Trine.apk) | 27 MB, with the local AI engine |
+| **Windows** 10 and 11 | [Trine.exe](https://github.com/phreak-0/trine/releases/latest/download/Trine.exe) | 8 MB |
+| **Linux** x86-64 | [trine-linux.tar.gz](https://github.com/phreak-0/trine/releases/latest/download/trine-linux.tar.gz) | under 1 MB |
 
 **Android** (8 or newer, 64-bit): open `Trine.apk` and allow installs from that source. Choose your AIs on the first screen and sign in. No PC is needed.
 
@@ -52,6 +72,22 @@ tar xzf trine-linux.tar.gz
 ```
 
 Trine then appears in your app launcher. It needs `curl` and a Chromium-based browser, whose engine draws the window. To pick one: `TRINE_BROWSER=brave trine`.
+
+## How a message travels
+
+```mermaid
+flowchart LR
+    You([Your message]) --> Auto{Auto}
+    Notes[(Shared notes<br>on your device)] --> Auto
+    Auto --> C[Claude]
+    Auto --> G[ChatGPT]
+    Auto --> M[Gemini]
+    Auto --> L[Local AI]
+    C & G & M & L --> A([One conversation])
+    A --> Notes
+```
+
+If the chosen AI is at its limit or cannot be reached, Auto moves on to the next one.
 
 ## Signing in
 
@@ -91,6 +127,7 @@ The AI only gets the mouse, the keyboard and your visible files. It has no comma
 
 - Some phones close apps in the background. Settings, Local AI shows how to allow downloads to finish.
 - Local models are simpler than Claude, ChatGPT and Gemini, and cannot use the phone.
+- Trine 4.1 for Linux can lose spaces when you type into a browser from your phone on Hyprland and other Wayland desktops. This is fixed in the code here and will be in the next release.
 - Android's **Force stop** ends everything. A model download goes on the next time you open Trine.
 
 ## Build it yourself
@@ -101,6 +138,7 @@ The AI only gets the mouse, the keyboard and your visible files. It has no comma
 | `android/` | The Android app (Java) |
 | `windows/` | The Windows app (Go) |
 | `desktop/` | The Linux app (Rust, no outside packages) |
+| `mouse/` | Claude Mouse, a separate add-on that gives the Claude desktop app your screen, mouse and keyboard on Linux (Rust) |
 | `tests/` | Automatic checks |
 
 ```bash
@@ -131,6 +169,21 @@ node tests/e2e.mjs       # needs Playwright and the Linux build
 node tests/phone.mjs     # needs Playwright
 node tests/remote.mjs    # needs Playwright, Xvfb and the Linux build
 ```
+
+## Star history
+
+<div align="center">
+
+<a href="https://star-history.com/#phreak-0/trine&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=phreak-0/trine&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=phreak-0/trine&type=Date" width="720" alt="Star history of Trine">
+  </picture>
+</a>
+
+If Trine is useful to you, a star helps others find it.
+
+</div>
 
 ## Made with
 

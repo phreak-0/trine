@@ -500,14 +500,12 @@ impl Way {
 
     /// Text gets a keyboard layout of its own, with one key for each character, so every language works.
     fn write(mut self, t: &str) -> Res<()> {
-        let all: Vec<char> = t.chars().collect();
-        for part in all.chunks(200) {
-            let mut set: Vec<char> = part.to_vec();
-            set.sort_unstable();
-            set.dedup();
+        let mut rest: Vec<char> = t.chars().collect();
+        while !rest.is_empty() {
+            let (set, n) = keys_for(&rest);
             let k = self.keyboard(&layout(&set))?;
-            for c in part {
-                self.tap(k, set.binary_search(c).unwrap() as u32 + 1)?;
+            for c in rest.drain(..n) {
+                self.tap(k, set.iter().find(|x| x.0 == c).unwrap().1)?;
             }
             self.send(k, 3, args())?;
         }
@@ -536,19 +534,43 @@ impl Way {
     }
 }
 
-fn layout(set: &[char]) -> String {
+/// A physical key for each character, and how many characters fit on one layout. Programs also look at which
+/// key it is: a space on the Escape key is lost in some browsers. So only keys that write something are used.
+fn keys_for(t: &[char]) -> (Vec<(char, u32)>, usize) {
+    let mut free = (2..=13).chain(16..=27).chain(30..=41).chain(43..=53);
+    let mut set: Vec<(char, u32)> = vec![];
+    for (i, c) in t.iter().take(200).enumerate() {
+        if set.iter().any(|x| x.0 == *c) {
+            continue;
+        }
+        let code = match c {
+            '\n' => 28,
+            '\t' => 15,
+            ' ' => 57,
+            _ => match free.next() {
+                Some(k) => k,
+                None => return (set, i),
+            },
+        };
+        set.push((*c, code));
+    }
+    (set, t.len().min(200))
+}
+
+fn layout(set: &[(char, u32)]) -> String {
     let sym = |c: char| match c {
         '\n' => "Return".to_string(),
         '\t' => "Tab".to_string(),
+        ' ' => "space".to_string(),
         c => format!("U{:04X}", c as u32),
     };
     let mut codes = String::new();
     let mut syms = String::new();
-    for (i, c) in set.iter().enumerate() {
-        codes += &format!("<K{i}> = {};\n", i + 9);
-        syms += &format!("key <K{i}> {{ [ {} ] }};\n", sym(*c));
+    for (c, k) in set {
+        codes += &format!("<K{k}> = {};\n", k + 8);
+        syms += &format!("key <K{k}> {{ [ {} ] }};\n", sym(*c));
     }
-    format!("xkb_keymap {{\nxkb_keycodes \"trine\" {{\nminimum = 8;\nmaximum = {};\n{codes}}};\nxkb_types \"trine\" {{ include \"complete\" }};\nxkb_compatibility \"trine\" {{ include \"complete\" }};\nxkb_symbols \"trine\" {{\n{syms}}};\n}};\n", set.len() + 9)
+    format!("xkb_keymap {{\nxkb_keycodes \"trine\" {{\nminimum = 8;\nmaximum = 255;\n{codes}}};\nxkb_types \"trine\" {{ include \"complete\" }};\nxkb_compatibility \"trine\" {{ include \"complete\" }};\nxkb_symbols \"trine\" {{\n{syms}}};\n}};\n")
 }
 
 fn now() -> u32 {
@@ -957,6 +979,22 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert_eq!((key("a").unwrap().0, key("m").unwrap().0, key("0").unwrap().0, key("f1").unwrap().0, key("f12").unwrap().0, key("/").unwrap().0, key("p").unwrap().0), (30, 50, 11, 59, 88, 53, 25));
+    }
+
+    #[test]
+    fn characters_use_keys_that_write() {
+        let t: Vec<char> = "a b\n\tc a".chars().collect();
+        let (set, n) = keys_for(&t);
+        assert_eq!(n, t.len());
+        assert!(set.contains(&(' ', 57)) && set.contains(&('\n', 28)) && set.contains(&('\t', 15)));
+        let many: Vec<char> = (0..150).map(|i| char::from_u32(0x4e00 + i).unwrap()).collect();
+        let (mut left, mut rounds) = (&many[..], 0);
+        while !left.is_empty() {
+            let (set, n) = keys_for(left);
+            assert!(n > 0 && set.iter().all(|x| ![1, 14, 29, 42, 54, 56, 58].contains(&x.1)));
+            (left, rounds) = (&left[n..], rounds + 1);
+        }
+        assert_eq!(rounds, 4);
     }
 
     #[test]

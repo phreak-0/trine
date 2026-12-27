@@ -5,6 +5,7 @@
 
 # Builds
 desktop/target/
+mouse/target/
 android/.gradle/
 android/build/
 android/app/build/
@@ -14,3 +15,4 @@ android/local.properties
 *.tar.gz
 node_modules/
 .DS_Store
+__pycache__/

@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+- Linux: typing into a browser from your phone no longer loses the spaces on Hyprland and other Wayland desktops
+- New: Claude Mouse, an add-on in `mouse/` that lets the Claude desktop app use your screen, mouse and keyboard on Linux
+
 ## 4.1 (25 December 2026)
 - When an AI works on your computer, you see its pointer glide to each place, on the phone and on the computer, with the picture live in between
 - Without internet the local AI answers by itself, also when you chose another AI or phone access is on. It notices Wi-Fi that leads nowhere, and the other AIs come back by themselves
