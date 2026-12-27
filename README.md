@@ -23,7 +23,8 @@ Write a message and Trine sends it to the AI that suits it best. If one reaches 
 - **One chat, every AI.** Auto picks for each message, or you choose.
 - **Shared memory.** Switching AI does not mean sending the whole chat again.
 - **Local AI.** Works offline, on the phone and the computer.
-- **Your computer from your phone.** See the screen, click, type, send files, or give an AI a task. Same Wi-Fi only, encrypted.
+- **Your computer from your phone.** The phone finds it by itself. See the screen, click, type and send files. Same Wi-Fi only, encrypted.
+- **AI that uses your computer.** Give it a task on the computer or from the phone, and it moves the mouse and types. It is told to ask before it sends, buys, deletes or installs something.
 - **Phone access, if you turn it on.** The AI can write files, set alarms, open apps and build apps. You approve its commands.
 - **Your look.** Themes, your own colors, glass and blur.
 
@@ -45,12 +46,12 @@ Then sign in: Claude needs Pro or higher, while free ChatGPT and Google accounts
 - An AI that controls your phone or computer can make mistakes, and text on a page can mislead it. Read what it asks, watch it, and close private things first.
 
 <details>
-<summary><b>Control your computer from your phone</b></summary>
+<summary><b>Connect your phone to your computer</b></summary>
 
 1. On the computer: Settings, **Your phone**. Turn on both switches.
-2. On the phone: **My computer** in the side panel. Type the code once.
+2. On the phone: **My computer** in the side panel. Your computer shows up. Tap **Connect**, check that both show the same number, and say yes on both.
 
-Works on Windows 10 and 11 (main screen), on Hyprland, Sway and other wlroots desktops, and on X11. KDE and GNOME need the X11 session. Trine 4.1 for Linux can lose spaces when you type into a browser on Wayland; this is fixed in the code here and will be in the next release.
+Works on Windows 10 and 11 (main screen), on Hyprland, Sway and other wlroots desktops, and on X11. KDE and GNOME need the X11 session.
 
 </details>
 

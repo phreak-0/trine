@@ -1,6 +1,9 @@
 # Changelog
 
-## Next
+## 4.2 (27 December 2026)
+- The phone finds your computer by itself. Check that both show the same number and say yes, with no code to type
+- The computer now connects to the phone, so a firewall on the computer is no longer in the way
+- An AI can use the computer that Trine runs on: open This computer in the side panel and give it a task. It cannot press anything in Trine itself
 - Linux: typing into a browser from your phone no longer loses the spaces on Hyprland and other Wayland desktops
 - New: Claude Mouse, an add-on in `mouse/` that lets the Claude desktop app use your screen, mouse and keyboard on Linux
 

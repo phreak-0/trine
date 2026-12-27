@@ -246,7 +246,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		}
 		text(w, 200, "")
 	case "POST link/on":
-		if a, err := linkOn(); err != nil {
+		if a, err := linkOn(string(body)); err != nil {
 			text(w, 500, err.Error())
 		} else {
 			text(w, 200, a)
@@ -254,6 +254,8 @@ func handle(w http.ResponseWriter, r *http.Request) {
 	case "POST link/off":
 		link.on.Store(false)
 		link.closeAll()
+		text(w, 200, "")
+	case "POST tell":
 		text(w, 200, "")
 	case "GET link/next":
 		linkNext(w, r)
@@ -538,12 +540,15 @@ type mail struct {
 // interfaces hold the key; this process never sees the contents.
 var link = struct {
 	linkBox
-}{linkBox{inbox: make(chan mail, linkMax), open: map[string]*waiting{}}}
+}{linkBox{inbox: make(chan mail, linkMax), open: map[string]*waiting{}, dialed: make(dialed), phones: map[string]int{}}}
 
 type linkBox struct {
 	on     atomic.Bool
 	mu     sync.Mutex
 	server *http.Server
+	id     string
+	dialed dialed
+	phones map[string]int
 	inbox  chan mail
 	open   map[string]*waiting
 	busy   atomic.Int32
@@ -558,9 +563,12 @@ func (b *linkBox) closeAll() {
 	}
 }
 
-func linkOn() (string, error) {
+func linkOn(id string) (string, error) {
 	link.mu.Lock()
 	defer link.mu.Unlock()
+	if linkID.MatchString(id) {
+		link.id = id
+	}
 	if link.server == nil {
 		l, err := net.Listen("tcp4", "0.0.0.0:"+linkPort)
 		if err != nil {
@@ -568,6 +576,8 @@ func linkOn() (string, error) {
 		}
 		link.server = &http.Server{Handler: http.HandlerFunc(linkReceive), ReadTimeout: 60 * time.Second, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 		go link.server.Serve(l)
+		go link.server.Serve(link.dialed)
+		linkFind()
 	}
 	link.on.Store(true)
 	ip := "127.0.0.1"

@@ -137,6 +137,7 @@ public class MainActivity extends Activity {
         }
     }
     private final Map<String, HttpURLConnection> live = new ConcurrentHashMap<>();
+    private final Link link = new Link();
     private final Map<String, Boolean> stopped = new ConcurrentHashMap<>();
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1041,7 +1042,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.1, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.2, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1252,10 +1253,38 @@ public class MainActivity extends Activity {
             } });
         }
 
+        /** Asks on the Wi-Fi which computers run Trine. They then show up in linkFound. */
+        @JavascriptInterface
+        public void linkSeek() {
+            pool.execute(new Runnable() { @Override public void run() { link.seek(); } });
+        }
+
+        @JavascriptInterface
+        public String phoneName() { return Build.MODEL; }
+
+        @JavascriptInterface
+        public String linkFound() { return link.found(); }
+
+        @JavascriptInterface
+        public void linkRequest(String id, String pc, String body) {
+            if (!id.matches("[0-9a-f-]{36}")) return;
+            pool.execute(new Runnable() { @Override public void run() {
+                keep(1);
+                try {
+                    link.request(id, pc, body, new Link.Out() { @Override public void event(String what, byte[] d, int n) {
+                        emit(id, what, what.equals("data") ? Base64.encodeToString(d, 0, n, Base64.NO_WRAP) : new String(d, 0, n, StandardCharsets.UTF_8));
+                    } });
+                } finally {
+                    keep(-1);
+                }
+            } });
+        }
+
         @JavascriptInterface
         public void cancel(String id) {
             Downloads.halt(id);
             helpers.stop(id);
+            link.cancel(id);
             stopped.put(id, true);
             HttpURLConnection c = live.remove(id);
             if (c != null) hangUp(c);
@@ -1492,6 +1521,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         super.onStop();
+        pool.execute(new Runnable() { @Override public void run() { link.close(); } });
         if (!checking) leftAt = android.os.SystemClock.elapsedRealtime();
     }
 

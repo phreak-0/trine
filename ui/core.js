@@ -32,6 +32,8 @@ const Host = (() => {
       /** Runs setup or sign-in and passes on its progress. */
       helper: (what, name, { signal, onEvent, onId }) => this_.job(id => { onId?.(id); A[what](id, name); }, { signal, onText: lineReader(l => { try { onEvent(JSON.parse(l)); } catch {} }) }),
       request: ({ method = 'POST', url, headers = {}, body = '', signal, onText }) => this_.job(id => A.request(id, method, url, JSON.stringify(headers), body), { signal, onText }),
+      /* Computers on this network. They call back, so that a firewall there is not in the way. */
+      link: A.linkSeek && { seek: () => A.linkSeek(), found: () => { try { return JSON.parse(A.linkFound()); } catch { return []; } }, request: (pc, body, o) => this_.job(id => A.linkRequest(id, pc, body), o) },
       job(begin, { signal, onText } = {}) {
         return new Promise((resolve, reject) => {
           const id = jobId(); let status = 0, text = '';
@@ -85,10 +87,12 @@ const Host = (() => {
     async open(url) { await api('open', { method: 'POST', body: url }); },
     async signIn(name, check) { const r = await api('signin', { method: 'POST', headers: { 'X-Cli': name, 'X-Job': jobId(), ...(check ? { 'X-Check': '1' } : {}) } }); return r.ok && await r.text() === 'yes'; },
     async setup(name) { const r = await api('setup', { method: 'POST', headers: { 'X-Cli': name } }); if (!r.ok) throw new Error(await r.text()); },
-    async linkOn() { const r = await api('link/on', { method: 'POST' }), t = await r.text(); if (!r.ok) throw new Error(t); return t; },
+    async linkOn(id = '') { const r = await api('link/on', { method: 'POST', body: id }), t = await r.text(); if (!r.ok) throw new Error(t); return t; },
     async canShortcut() { const r = await api('shortcut'); return r.ok && await r.text() === 'yes'; },
     async shortcut() { const r = await api('shortcut', { method: 'POST' }); if (!r.ok) throw new Error(await r.text()); },
     linkOff: () => api('link/off', { method: 'POST' }),
+    /** A message from the system, for when Trine is behind other windows. */
+    tell: (title, text = '') => api('tell', { method: 'POST', body: title + '\n' + text }).catch(() => {}),
     async linkNext() { const r = await api('link/next'); return r.status === 200 ? { id: r.headers.get('X-Id'), body: await r.text() } : null; },
     async linkSend(id, body, first, last) { const r = await api('link/send', { method: 'POST', body, headers: { 'X-Id': id, ...(first ? { 'X-First': '1' } : {}), ...(last ? { 'X-Last': '1' } : {}) } }); return r.ok; },
     async save(name, text) {
@@ -616,8 +620,9 @@ class Library {
 }
 
 /* ------------------------------------------------------------ phone link
-   Both ends encrypt with a key made from the pairing code, which is typed in
-   by hand and never sent. */
+   Both ends encrypt with a key made from a code. The code is typed in by hand,
+   or the computer sends it once, sealed, after the user has compared a number
+   on both screens. */
 const B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => B32[b & 31]).join('').replace(/(.{4})(?=.)/g, '$1-');
 const enc = new TextEncoder(), toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -636,8 +641,12 @@ async function linkCall(link, msg, { signal, onLine } = {}) {
   let seq = 0, last = null, chain = Promise.resolve();
   const read = lineReader(l => { if (!l) return; const n = seq++; chain = chain.then(async () => { last = await unseal(link.code, l, `r:${id}:${n}`); onLine?.(last); }); });
   let r;
-  try { r = await Host.request({ url: `http://${link.address}/link`, headers: { 'content-type': 'text/plain' }, body, signal, onText: read }); }
-  catch (e) { if (e.name === 'AbortError') throw e; throw new ProviderError('Your PC could not be reached. Check that Trine is open there and both are on the same Wi-Fi.', 'down'); }
+  const direct = () => Host.request({ url: `http://${link.address}/link`, headers: { 'content-type': 'text/plain' }, body, signal, onText: read });
+  try {
+    if (!Host.link || link.direct) r = await direct();
+    else try { r = await Host.link.request(link.id || '', body, { signal, onText: read }); }
+    catch (e) { if (e.name === 'AbortError' || seq || !link.address) throw e; r = await direct(); if (r.status === 200) link.direct = true; }     // an older Trine on the computer
+  } catch (e) { if (e.name === 'AbortError') throw e; link.direct = false; throw new ProviderError('Your PC could not be reached. Check that Trine is open there and both are on the same Wi-Fi.', 'down'); }
   await chain;
   if (r.status !== 200 || !last?.end) throw new ProviderError(seq ? 'The link to your PC was interrupted.' : 'Your PC did not accept the link. Check the code.', 'down');
   if (last.err) throw new ProviderError(last.err.message, last.err.kind);
@@ -647,6 +656,16 @@ async function askLinked(engine, ctx, { S, signal, onDelta, onThink, onStep }) {
   let text = '', thought = '';
   const r = await linkCall(S.link, { op: 'ask', engine: engine.id.slice(3), ctx: { system: ctx.system, memory: ctx.memory, messages: ctx.messages } }, { signal, onLine: l => { if (l.k) { thought += l.k; onThink?.(l.k, thought); } if (l.s) onStep?.(l.s); if (l.d) { text += l.d; onDelta?.(l.d, text); } } });
   return { text, usage: r.usage, cut: r.cut };
+}
+/* Pairing. The phone first sends only a fingerprint of its key, so nobody in between can look for a key that gives the same number. */
+const sha = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b)), join = (...l) => { const o = new Uint8Array(l.reduce((n, x) => n + x.length, 0)); let i = 0; for (const x of l) { o.set(x, i); i += x.length; } return o; };
+async function pairKeys() { const k = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']); return { secret: k.privateKey, open: new Uint8Array(await crypto.subtle.exportKey('raw', k.publicKey)), once: crypto.getRandomValues(new Uint8Array(16)) }; }
+const pairPrint = async (open, once) => toB64(await sha(join(enc.encode('trine-pair-v1'), open, once)));
+/** The number that both screens show, and the key that seals the code. */
+async function pairEnd(mine, theirs, phone, pc) {
+  const all = join(phone.open, phone.once, pc.open, pc.once), h = await sha(join(enc.encode('trine-number-v1'), all)), number = String(((h[0] << 24 | h[1] << 16 | h[2] << 8 | h[3]) >>> 0) % 1e6).padStart(6, '0');
+  const key = await crypto.subtle.importKey('raw', theirs, { name: 'ECDH', namedCurve: 'P-256' }, false, []), bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: key }, mine.secret, 256);
+  return { number: number.slice(0, 3) + ' ' + number.slice(3), code: toB64(await sha(join(enc.encode('trine-seal-v1'), new Uint8Array(bits), all))).replace(/[^A-Za-z0-9]/g, '') };
 }
 /** PC side: checks a request and returns it with a function that answers. */
 const linkSeen = new Map();
@@ -901,6 +920,7 @@ const skillPrompt = (list, commands) => 'The user turned on these skills for thi
 /* ------------------------------------------------------------ using the computer
    The AI gets a picture of the screen and answers with what to do next. It has no command line:
    only the actions below exist. */
+const PC_SELF = '\nThe user sits at this computer, not at a phone. The window of Trine, the app that you work through, may be on the screen. Leave it alone: clicks and keys in it do nothing. "send" is not available.';
 const PC_RULES = `You use the user's computer for them. They are on their phone and gave you a task. Each time you get a picture of the screen, answer with only one JSON object, nothing around it:
 {"say":"a few words on what you do now, in the user's language","do":[ACTIONS]}
 Actions, with x and y in pixels of the picture:
@@ -973,4 +993,4 @@ async function pcTask(goal, pc, { signal, most = 60, settle = 650, sleep = ms =>
   throw new Error('This took too many steps, so it stopped here.');
 }
 
-if (typeof module !== 'undefined') module.exports = { skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };
+if (typeof module !== 'undefined') module.exports = { pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };

@@ -189,7 +189,7 @@ function buildSide() {
     el('div.brand', {}, mark(), el('span', {}, 'Trine'), iconBtn('plus', 'New chat (Alt+N)', () => openChat(null))),
     el('label.search', {}, icon('search'), input),
     el('div', { id: 'list' }),
-    window.TrineAndroid && el('button.me.local-ai', { type: 'button', id: 'pcBtn', onclick: () => remote() }),
+    el('button.me.local-ai', { type: 'button', id: 'pcBtn', onclick: () => remote() }),
     Host.local && el('button.me.local-ai', { type: 'button', id: 'localBtn', onclick: () => settings('local') }),
     el('button.me', { type: 'button', id: 'me', onclick: () => settings() })].filter(Boolean));
   drawMe(); drawList(); const list = $('#list'); list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 600 && list.querySelector('.rest')) { shown += 200; drawList(); } }, { passive: true });
@@ -199,7 +199,7 @@ function drawLocal() {
   const b = $('#localBtn'); if (!b) return; const st = status.device, m = LOCAL_MODELS.find(x => x.id === S.device.model);
   b.replaceChildren(icon('chip'), el('div', {}, el('b', {}, 'Local AI'), el('small', {}, st?.busy ? st.text : m ? `${m.name}, offline` : 'Free, works offline')), icon('next'));
 }
-function drawPc() { $('#pcBtn')?.replaceChildren(icon('pc'), el('div', {}, el('b', {}, 'My computer'), el('small', {}, S.link.address ? 'See it and control it' : 'Control it from here')), icon('next')); }
+function drawPc() { $('#pcBtn')?.replaceChildren(icon('pc'), el('div', {}, el('b', {}, OWN ? 'This computer' : 'My computer'), el('small', {}, OWN ? 'Let an AI use it for you' : S.link.address ? 'See it and control it' : 'Control it from here')), icon('next')); }
 function drawMe() { drawLocal(); drawPc(); $('#me').replaceChildren(el('i.face', { style: 'font-style:normal' }, (S.name || 'T')[0].toUpperCase()), el('b', {}, S.name || 'Settings'), icon('gear')); }
 async function search(q) {
   query = q.trim().toLowerCase(); hits = null; const run = ++searchRun; drawList(); if (query.length < 2) return;
@@ -951,7 +951,7 @@ const VIEWS = {
       line('Restore a backup', 'Adds to what is already here', btn('Choose file', () => pickFiles(async l => { await bringIn(l, redraw); if (status.import) toast(status.import.text); }, '.json,application/json')))),
     canShortcut ? group(line('Add Trine to the Start menu and desktop', 'Keep Trine.exe where it is afterwards', btn('Add', async () => { try { await Host.shortcut(); toast('Added'); } catch { toast('That did not work. Right-click Trine.exe and pin it instead.'); } }))) : null,
     group(line('Delete every chat', `${num(index.length)} on this device`, btn('Delete', () => confirmBox('Delete every chat?', 'All chats on this device will be removed. This cannot be undone.', 'Delete everything', async () => { for (const x of [...index]) { gone[x.id] = Date.now(); library.drop(x.id); await Host.del('chat-' + x.id); } save('gone', () => gone); index = []; cache.clear(); syncSoon(); saveIndex(); openChat(null); }), '.bad'))),
-    el('p', { style: 'margin-top:14px' }, 'Trine 4.1. An independent app, not made by OpenAI, Anthropic or Google.')],
+    el('p', { style: 'margin-top:14px' }, 'Trine 4.2. An independent app, not made by OpenAI, Anthropic or Google.')],
 };
 const drawIfEmpty = () => { if (!chat?.messages.length) drawThread(); drawPill(); };
 
@@ -1107,7 +1107,7 @@ let linkAt = '', serving = false, canShortcut = false;
 async function linkServe() {
   if (Host.kind !== 'desktop') return;
   if (!S.link.on) { linkAt = ''; return Host.linkOff(); }
-  try { linkAt = await Host.linkOn(); delete status.link; } catch (e) { status.link = 'The link could not start: ' + e.message; return; }
+  try { if (!S.link.id) { S.link.id = newId(); saveS(); } linkAt = await Host.linkOn(S.link.id); delete status.link; } catch (e) { status.link = 'The link could not start: ' + e.message; return; }
   if (!serving) linkLoop();
 }
 async function linkLoop() {
@@ -1115,7 +1115,27 @@ async function linkLoop() {
   while (S.link.on) { try { const m = await Host.linkNext(); if (m) linkAnswer(m).catch(() => {}); } catch { await new Promise(r => setTimeout(r, 2000)); } }
   serving = false;
 }
+/** A phone on the network wants to connect. It gets the code only after a yes here. */
+let pairing = null, pairNo = 0, pairRest = 0;
+async function pairAnswer(m) {
+  const end = o => Host.linkSend(m.id, JSON.stringify(o) + '\n', true, true); let q; try { q = JSON.parse(m.body); } catch { return end({}); }
+  if (q.pair === 1) {
+    if (Date.now() < pairRest || pairing?.used && Date.now() - pairing.at < 60000) return end({ err: 'Your computer is busy with another question. Try again in a minute.' });
+    const k = await pairKeys(); pairing = { at: Date.now(), print: String(q.print), k }; return end({ open: toB64(k.open), once: toB64(k.once) });
+  }
+  const p = pairing; if (q.pair !== 2 || !p || p.used || Date.now() - p.at > 60000) return end({ err: 'That took too long. Try again.' }); p.used = true;
+  const phone = { open: fromB64(String(q.open)), once: fromB64(String(q.once)) }; if (await pairPrint(phone.open, phone.once) !== p.print) return end({ err: 'The connection was changed on the way. Try again.' });
+  const { number, code } = await pairEnd(p.k, phone.open, phone, p.k), name = String(q.name || 'A phone').replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40);
+  const no = () => { pairing = null; if (++pairNo > 2) pairRest = Date.now() + 6e5; end({ err: 'It was not allowed on the computer.' }); };
+  Host.tell?.(`${name} wants to connect`, `Check that it shows ${number}, then choose yes or no in Trine.`);
+  islandLocal(`Connect ${name}?`, `Only if the phone shows ${number}. It can then use your AIs and read your chats.`, 'phone', async () => {
+    pairing = null; pairNo = 0; S.link.code ||= newCode(); saveS(); await end({ box: await seal(code, { code: S.link.code, id: S.link.id, address: linkAt }, 'pair') });
+    if (S.link.control) return drawPane();
+    islandLocal('Let it control this computer too?', 'See the screen, use the mouse and keyboard, and exchange files. You can stop it at any time.', 'pc', async () => { S.link.control = true; saveS(); await controlServe(); drawPane(); }, false, null, 60);
+  }, false, no, 55);
+}
 async function linkAnswer(m) {
+  if (m.body.startsWith('{')) return pairAnswer(m);
   const o = await linkOpen(S.link.code, m.id, m.body); if (!o) return; const { q, say } = o;
   try {
     if (/^pc\./.test(q.op)) return await controlAnswer(q, say);
@@ -1164,10 +1184,33 @@ async function syncNow() {
   } catch (e) { linked = []; drawPill(); status.pc = { bad: true, text: e.message }; throw e; } finally { syncing = false; }
 }
 function linkCard(redraw) {
-  if (S.link.address) return group(el('div.line', {}, el('div', {}, el('b', {}, 'Your PC'), note('pc') || el('small', {}, S.link.address)), el('div.end', {}, btn('Sync now', async () => { status.pc = { text: 'Syncing…' }; redraw(); await syncNow().catch(() => {}); redraw(); }), btn('Unlink', () => { S.link = { on: false, code: '', address: '' }; linked = []; delete status.pc; saveS(); drawPc(); drawIfEmpty(); redraw(); }, '.bad'))));
+  if (S.link.address) return group(el('div.line', {}, el('div', {}, el('b', {}, S.link.name || 'Your PC'), note('pc') || el('small', {}, S.link.address)), el('div.end', {}, btn('Sync now', async () => { status.pc = { text: 'Syncing…' }; redraw(); await syncNow().catch(() => {}); redraw(); }), btn('Unlink', () => { S.link = { on: false, code: '', address: '' }; linked = []; delete status.pc; saveS(); drawPc(); drawIfEmpty(); redraw(); }, '.bad'))));
+  if (Host.link) seekPcs(redraw);
   const f = el('input.field.code-in', { placeholder: '192.168.1.20:47616/ABCD-…', 'aria-label': 'Link code from your PC', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
   const go = async () => { const m = /^\s*(?:http:\/\/)?([\d.]+:\d+)\/([a-z0-9- ]{16,})\s*$/i.exec(f.value); if (!m) return toast('Copy the whole code from your PC'); S.link = { on: false, address: m[1], code: m[2] }; status.pc = { text: 'Connecting…' }; redraw(); try { await syncNow(); saveS(); drawPc(); } catch (e) { S.link = { on: false, code: '', address: '' }; } drawIfEmpty(); redraw(); };
-  return group(el('div.line.col', {}, el('b', {}, 'Link code'), el('small', {}, 'On the PC, open Settings, Accounts, and switch on “Let my phone use this computer”.'), el('div.join', {}, f, btn('Link', go, '.main')), note('pc')));
+  const byHand = [el('small', {}, 'On the PC, open Settings, Your phone, and switch on “Let my phone use this computer”.'), el('div.join', {}, f, btn('Link', go, '.main'))];
+  if (!Host.link) return group(el('div.line.col', {}, el('b', {}, 'Link code'), ...byHand, note('pc')));
+  return group(...pcs.map(x => line(x.name, x.ip, btn('Connect', () => pairWith(x, redraw), '.main'))),
+    el('div.line', {}, el('span.spin', { 'aria-hidden': 'true' }), el('div', {}, el('b', {}, pcs.length ? 'Still looking' : 'Looking for your computer'), el('small', {}, pcs.length ? 'More computers show up here.' : 'Open Trine there, then Settings, Your phone, and turn on “Let my phone use this computer”. Both have to be on the same Wi-Fi.'))),
+    status.pc ? el('div.line', {}, note('pc')) : null, el('details.line.col.hand', { open: byHandOpen, ontoggle: e => { byHandOpen = e.target.open; } }, el('summary', {}, 'Use a code instead'), ...byHand));
+}
+let pcs = [], byHandOpen = false, seeking = 0;
+/** Looks for computers for as long as the card is on the screen. */
+function seekPcs(redraw) {
+  if (seeking) return; let n = 0; const look = () => { if (S.link.address || n++ && !document.querySelector('.hand')) { clearInterval(seeking); seeking = 0; pcs = []; return; } if (document.hidden) return; if (n % 3 === 1) Host.link.seek(); const l = Host.link.found(); if (JSON.stringify(l) !== JSON.stringify(pcs)) { pcs = l; if (!document.activeElement?.matches('.code-in')) redraw(); } };
+  seeking = setInterval(look, 600); look();
+}
+async function pairWith(pc, redraw) {
+  const stop = new AbortController(), num = el('div.number', {}, '··· ···'), text = el('p', {}, `Connecting to ${pc.name}…`), row = el('div.row-btns'); let same = null; const said = new Promise(r => { same = r; });
+  const call = async o => { const r = await Host.link.request(pc.id, JSON.stringify(o), { signal: stop.signal }); const j = JSON.parse(r.text.trim() || '{}'); if (r.status !== 200 || j.err) throw new Error(j.err || 'The computer did not answer. Update Trine there.'); return j; };
+  const quit = () => { stop.abort(); same(false); settings('computer'); }; row.append(btn('Cancel', quit)); card([el('h2', {}, 'Connect to your computer'), num, text, row], 420);
+  try {
+    const k = await pairKeys(), a = await call({ pair: 1, print: await pairPrint(k.open, k.once) }), them = { open: fromB64(a.open), once: fromB64(a.once) }, { number, code } = await pairEnd(k, them.open, k, them);
+    num.textContent = number; text.textContent = `Does ${pc.name} show the same number? Then choose Yes there and here.`; const yes = btn('Yes, the same', () => { yes.disabled = true; text.textContent = `Now choose Yes on ${pc.name}.`; same(true); }, '.main'); row.append(yes);
+    const [b, ok] = await Promise.all([call({ pair: 2, open: toB64(k.open), once: toB64(k.once), name: A?.phoneName?.() || 'Your phone' }), said]); if (!ok) return;
+    const l = await unseal(code, b.box, 'pair'); S.link = { on: false, code: l.code, id: pc.id, name: pc.name, address: `${pc.ip}:47616` }; status.pc = { text: 'Connecting…' }; saveS(); settings('computer');
+    await syncNow().catch(() => {}); drawPc(); drawIfEmpty(); settings('computer'); toast(`Connected to ${pc.name}`);
+  } catch (e) { if (e.name === 'AbortError' || stop.signal.aborted) return; same(false); num.remove(); text.textContent = e.message; row.replaceChildren(btn('Close', quit), btn('Try again', () => pairWith(pc, redraw), '.main')); }
 }
 
 /* ------------------------------------------------------------ files and actions on the phone */
@@ -1328,16 +1371,16 @@ async function screenShot(n, w, q, have, bare) {
   let h = img.length; for (let i = 0; i < img.length; i += 7) h = (h * 31 + img.charCodeAt(i)) | 0; const tag = String(h); return tag === have ? { tag } : { img, w: c.width, h: c.height, tag };
 }
 const ACT_OK = /^(?:(?:click|glide|drag|scroll|move|key) \d+ [^\n]{1,80}|type \d+\n[\s\S]{0,5000})$/;
-async function controlAnswer(q, say) {
+async function controlAnswer(q, say, self) {
   if (q.op === 'pc.take') {                                                                    // something the user sent to the phone from here
     const f = outbox.find(x => x.id === q.fid); if (q.done) { outbox = outbox.filter(x => x.id !== q.fid); drawPane(); return say({}, true); }
     return say(f ? { b: await bytes64(f.file.slice(q.at, q.at + 524288)) } : { items: outbox.map(x => ({ id: x.id, name: x.file.name, size: x.file.size })) }, true);
   }
-  if (!S.link.control) throw new Error(OFF); usedNow();
+  if (!self) { if (!S.link.control) throw new Error(OFF); usedNow(); }
   const txt = async (what, body) => (await Host.pc(what, body)).text();
   if (q.op === 'pc.on') return say({ screens: S.link.screens || 1 }, true);
   if (q.op === 'pc.screen') return say(await screenShot(q.n | 0, Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare), true);
-  if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); await Host.pc('act', q.a); return say({}, true); }
+  if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 60)); } finally { mute = ''; } return say({}, true); }
   if (q.op === 'pc.open') { await Host.open(String(q.url)); return say({}, true); }
   if (q.op === 'pc.list') return say({ list: (await txt('list', String(q.path))).split('\n').filter(Boolean).map(l => { const [d, size, at, name] = l.split('\t'); return { dir: d === 'd', size: +size, at: +at, name }; }) }, true);
   if (q.op === 'pc.size') { const [size, name] = (await txt('size', String(q.path))).split('\t'); return say({ size: +size, name }, true); }
@@ -1347,27 +1390,32 @@ async function controlAnswer(q, say) {
 }
 function phoneGroup(redraw) {
   return [group(line('Let my phone use this computer', 'Your phone gets the same AIs and chats while Trine is open here and both are on the same Wi-Fi. Everything between them is encrypted', toggle('Let my phone use this computer', S.link.on, async v => { S.link.on = v; if (v) S.link.code ||= newCode(); saveS(); await linkServe(); await controlServe(); redraw(); })),
-    S.link.on ? el('div.line.col', {}, el('b', {}, 'Type this into Trine on the phone'), el('div.join', {}, el('input.field.code-in', { readonly: true, value: linkAt ? `${linkAt}/${S.link.code}` : 'Starting…', 'aria-label': 'Link code' }), btn('Copy', () => copy(`${linkAt}/${S.link.code}`))), el('small', {}, status.link || 'Anyone with this code can use your AIs and read your chats, so keep it to yourself.'), btn('Make a new code', () => { S.link.code = newCode(); saveS(); redraw(); })) : null,
+    S.link.on ? line('Connect a phone', status.link || 'On the phone, open Trine and tap My computer. This computer shows up there by itself, and you only say yes here') : null,
+    S.link.on ? el('details.line.col.hand', {}, el('summary', {}, 'Use a code instead'), el('small', {}, 'Type this into Trine on the phone.'), el('div.join', {}, el('input.field.code-in', { readonly: true, value: linkAt ? `${linkAt}/${S.link.code}` : 'Starting…', 'aria-label': 'Link code' }), btn('Copy', () => copy(`${linkAt}/${S.link.code}`))), el('small', {}, 'Anyone with this code can use your AIs and read your chats, so keep it to yourself. A new code disconnects your phones.'), btn('Make a new code', () => { S.link.code = newCode(); saveS(); redraw(); })) : null,
     S.link.on ? line('Let my phone control this computer', status.control || 'See the screen, click, type and exchange files from the phone, by hand or with an AI. You can stop it here at any time', toggle('Let my phone control this computer', S.link.control, async v => { S.link.control = v; saveS(); await controlServe(); redraw(); })) : null),
   S.link.on ? group(line('Send to the phone', outbox.length ? `${outbox.map(x => x.file.name).join(', ')}. Open Trine on the phone to get ${outbox.length > 1 ? 'them' : 'it'}` : 'It arrives in Downloads when Trine is open there', btn('Choose files', () => pickFiles(l => { for (const file of l) if (file.size > 2e8) toast(`${file.name} is larger than 200 MB`); else outbox.push({ id: newId(), file }); redraw(); }), '.main'))) : null];
 }
 
 /* ------------------------------------------------------------ the computer, seen from the phone */
-const pcCall = (op, o = {}, signal) => linkCall(S.link, { op: 'pc.' + op, ...o }, { signal });
+/* On the computer itself the same view works without a phone in between. */
+const OWN = Host.kind === 'desktop'; let mute = '';
+const pcCall = (op, o = {}, signal) => OWN ? new Promise((ok, no) => { signal?.throwIfAborted(); controlAnswer({ ...o, op: 'pc.' + op }, async x => (ok(x), true), true).catch(no); }) : linkCall(S.link, { op: 'pc.' + op, ...o }, { signal });
+/* The AI's own clicks and keys never work in Trine. It could otherwise answer the questions that are meant for the user, or change its limits. */
+if (OWN) for (const [kind, l] of [['pointer', ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel']], ['key', ['keydown', 'keypress', 'keyup', 'beforeinput', 'paste']]]) for (const t of l) addEventListener(t, e => { if (mute === kind && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
 let R = null;                                                                                  // the open view
 const PCKEYS = [['Enter', 'enter'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'backspace'], ['Super', 'super'], ['Copy', 'ctrl+c'], ['Paste', 'ctrl+v'], ['Undo', 'ctrl+z'], ['Close', 'alt+f4'], ['Switch', 'alt+tab'], ['←', 'left'], ['↓', 'down'], ['↑', 'up'], ['→', 'right']];
 async function remote() {
-  if (!S.link.address) return settings('computer'); if (R) return; closeLayer(); document.body.classList.remove('side-open');
-  const r = R = { n: 0, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, log: [], task: null, stop: new AbortController() };
+  if (!OWN && !S.link.address) return settings('computer'); if (R) return; closeLayer(); document.body.classList.remove('side-open');
+  const r = R = { n: OWN ? S.pcScreen | 0 : 0, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, log: [], task: null, stop: new AbortController() };
   const img = el('img', { alt: 'The screen of your computer', draggable: false }), view = el('div.view', {}, el('p.quiet', {}, 'Connecting…')), log = el('div.steps', { role: 'log', 'aria-live': 'polite' });
   const say = (t, cls = '') => { r.log.push(t); log.append(el('p' + cls, {}, t)); while (log.children.length > 60) log.firstChild.remove(); log.hidden = false; log.scrollTop = 1e9; };
   const act = a => pcCall('act', { a: a.replace('SCREEN', r.n) }).then(() => { r.soon = 1; r.wake?.(); }).catch(e => toast(e.message));
   const typed = el('input.field', { placeholder: 'Type on the computer', 'aria-label': 'Type on the computer', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if (typed.value) act('type SCREEN\n' + typed.value); else act('key SCREEN enter'); typed.value = ''; } } });
   const keysBox = el('div.keys', { hidden: true }, el('div.join', {}, typed, btn('Type', () => { if (typed.value) act('type SCREEN\n' + typed.value); typed.value = ''; }, '.main')), el('div.chips-row', {}, PCKEYS.map(([t, k]) => el('button.key', { type: 'button', onclick: () => act('key SCREEN ' + k) }, t))));
   const goal = el('textarea.field', { rows: 1, placeholder: 'Tell the AI what to do', 'aria-label': 'Task for the AI', oninput: () => { goal.style.height = 'auto'; goal.style.height = Math.min(120, goal.scrollHeight) + 'px'; } });
-  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; };
-  const screenBtn = iconBtn('pc', 'Next screen', () => { r.n = (r.n + 1) % r.screens; r.tag = ''; r.wake?.(); }), keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }); screenBtn.hidden = true;
-  const box = el('div', { id: 'remote', role: 'dialog', 'aria-label': 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('b', {}, 'Your computer'), screenBtn, keyBtn, iconBtn('folder', 'Files', () => pcFiles('')), iconBtn('more', 'Options', e => menu(e.currentTarget, [item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }), item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })]))),
+  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; if (OWN) view.hidden = on; };
+  const screenBtn = iconBtn('pc', 'Next screen', () => { r.n = (r.n + 1) % r.screens; r.tag = ''; r.wake?.(); if (OWN) { S.pcScreen = r.n; saveS(); peek(); } }), keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }); screenBtn.hidden = true;
+  const box = el('div' + (OWN ? '.own' : ''), { id: 'remote', role: 'dialog', 'aria-label': OWN ? 'This computer' : 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('b', {}, OWN ? 'This computer' : 'Your computer'), screenBtn, OWN ? null : keyBtn, OWN ? null : iconBtn('folder', 'Files', () => pcFiles('')), iconBtn('more', 'Options', e => menu(e.currentTarget, [item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }), item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })]))),
     view, log, keysBox, el('form.task', { onsubmit: e => { e.preventDefault(); if (r.task) return r.task.abort(); const t = goal.value.trim(); if (t) start(t); } }, goal, run));
   log.hidden = true; document.body.append(box); document.body.classList.add('remote-open'); r.box = box;
   /* The picture: one finger taps, drags to move or scroll, and holds for the right button. Two fingers zoom. */
@@ -1377,7 +1425,7 @@ async function remote() {
   const down = new Map(); let g = null, hold = 0, lastTap = 0;
   const dot = (x, y) => { const v = view.getBoundingClientRect(), d = el('i.dot', { style: `left:${x - v.left}px;top:${y - v.top}px` }); view.append(d); setTimeout(() => d.remove(), 400); };
   view.onpointerdown = e => {
-    if (!img.isConnected) return;
+    if (OWN || !img.isConnected) return;
     view.setPointerCapture(e.pointerId); down.set(e.pointerId, [e.clientX, e.clientY]); clearTimeout(hold);
     if (down.size === 1) { g = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, roll: 0 }; hold = setTimeout(() => { const p = g && !g.moved && down.size === 1 && where(g.x, g.y); if (p) { g.held = true; navigator.vibrate?.(15); dot(g.x, g.y); act(`click SCREEN ${p} right 1`); } }, 520); }
     else if (g) { const [a, b] = [...down.values()]; g.moved = true; g.pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: r.zoom, cx: (a[0] + b[0]) / 2, cy: (a[1] + b[1]) / 2, x: r.x, y: r.y }; }
@@ -1410,7 +1458,10 @@ async function remote() {
   };
   const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; place(); } } r.tag = s.tag; };
 
+  /** One picture, to show which screen the AI works on. */
+  const peek = async () => { try { show(await pcCall('screen', { n: r.n, w: 1280, q: .6, bare: 1 })); } catch (e) { say(e.message, '.bad'); } };
   async function start(task) {
+    if (OWN && !S.pcOwn) { if (!await new Promise(ok => islandLocal('Let the AI use this computer?', 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', 'pc', () => ok(true), false, () => ok(false), 60))) return; S.pcOwn = true; saveS(); }
     const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), c = classify(task, { images: 1 }), q = rank(list, c, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === S.model); if (mine) q.unshift(mine);
     if (!q.length) return say('This needs an AI that can see pictures. Sign in to Claude or ChatGPT, or add a Gemini key.', '.bad');
     if (await checkOffline()) return say('This needs the internet. The local AI cannot see the screen.', '.bad'); if (r.task) return;
@@ -1420,11 +1471,11 @@ async function remote() {
       for (;;) {
         const e = q[at]; if (!e) throw new Error('No AI could go on with this.'); if (last !== e.name) say(`${last = e.name} is on it`, '.quiet'); if (R === r) tipOn(e.name);
         const setup = setupOf(e, null) + '/pc', next = crypto.randomUUID(), fresh = !open || open.setup !== setup || open.size > 45000, live = stays(e) ? { next, prev: fresh ? '' : open.next, delta: fresh ? '' : news } : undefined;
-        try { const a = await ask(e, { system: PC_RULES, memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
+        try { const a = await ask(e, { system: PC_RULES + (OWN ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
         catch (x) { if (x.name === 'AbortError') throw x; open = null; if (x.kind === 'limit') resting[e.kind === 'cli' ? e.provider : e.id] = Date.now() + 6e5; say(`${e.name} ${x.kind === 'limit' ? 'is at its limit' : 'could not go on'}`, '.quiet'); do at++; while (q[at] && x.kind === 'limit' && q[at].provider === e.provider && q[at].link === e.link); }
       }
     };
-    const yes = t => new Promise((ok, no) => { stop.signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')), { once: true }); if (document.hidden) A?.tell?.('Your computer needs a yes or no', t); islandLocal('Should the AI do this?', t, 'pc', () => ok(true), false, () => ok(false), 120); });
+    const yes = t => new Promise((ok, no) => { stop.signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')), { once: true }); if (OWN) Host.tell('Trine needs a yes or no', t); else if (document.hidden) A?.tell?.('Your computer needs a yes or no', t); islandLocal('Should the AI do this?', t, 'pc', () => ok(true), false, () => ok(false), 120); });
     const call = (op, o) => pcCall(op, o, stop.signal);
     try {
       const end = await pcTask(task, {
@@ -1432,13 +1483,18 @@ async function remote() {
         act: async a => { if (S.pcAsk && !await yes(plain(a))) throw new Error('The user said no to this step.'); await follow(a, call); await call('act', { a: a.replace('SCREEN', r.n) }); r.soon = 1; r.wake?.(); },
         open: async url => { if (!await yes(`Open ${url}`)) throw new Error('The user said no.'); await call('open', { url }); },
         files: async path => { const l = (await call('list', { path })).list.sort((a, b) => b.at - a.at); return l.slice(0, 80).map(f => `${f.name}${f.dir ? '/' : `, ${Math.ceil(f.size / 1000)} KB`}, ${new Date(f.at).toLocaleString('sv').slice(0, 16)}`).join('\n') || 'Nothing.'; },
-        send: async path => { await fromPc(path, stop.signal); say(`Sent ${path.split('/').pop()} to this phone`, '.good'); }, ask: yes,
+        send: async path => { if (OWN) throw new Error('The file is already on this computer.'); await fromPc(path, stop.signal); say(`Sent ${path.split('/').pop()} to this phone`, '.good'); }, ask: yes,
       }, { signal: stop.signal });
-      say(end || 'Done.', '.end'); if (document.hidden) A?.tell?.('Your computer is done', end);
+      say(end || 'Done.', '.end'); if (OWN) Host.tell('Trine is done', end); if (document.hidden) A?.tell?.('Your computer is done', end);
     } catch (e) { say(e.name === 'AbortError' ? 'Stopped' : e.message, e.name === 'AbortError' ? '.quiet' : '.bad'); if (document.hidden && e.name !== 'AbortError') A?.tell?.('The task on your computer stopped', e.message); }
     islandNo(); r.task = null; tip.hidden = true; A?.hold?.(false); look(false);
   }
   r.start = start;
+  if (OWN) {
+    r.end = (e => () => { e(); if (!S.link.control) Host.pc('off').catch(() => {}); else controlServe(); })(r.end);
+    try { r.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; screenBtn.hidden = r.screens < 2; } catch (e) { return view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message))); }
+    say('Tell the AI what to do. It moves your mouse and types, and asks before it sends, buys, deletes or installs something. Press Stop here to end it.', '.quiet'); goal.focus(); return peek();
+  }
   try { r.screens = (await pcCall('on')).screens || 1; screenBtn.hidden = r.screens < 2; } catch (e) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
   takeFiles(); if (!S.pcHint) { S.pcHint = true; saveS(); say('Tap to click, hold for a right click, slide to scroll, and use two fingers to zoom.', '.quiet'); }
   /* New pictures as fast as they come while something happens, and one a second when the screen rests. */

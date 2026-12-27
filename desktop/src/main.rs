@@ -9,7 +9,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -32,6 +32,8 @@ const CSP: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src
 connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const MAX_BODY: usize = 256 * 1024 * 1024;
 const LINK_PORT: u16 = 47616;
+/// Where a phone waits for this computer.
+const PHONE_PORT: u16 = 47617;
 const LINK_BODY: usize = 24 * 1024 * 1024;
 const LINK_WAITING: usize = 16;
 
@@ -57,6 +59,10 @@ struct Link {
     listening: AtomicBool,
     count: AtomicUsize,
     inbox: Mutex<VecDeque<(String, Vec<u8>)>>,
+    /// Tells the phone which computer this is.
+    id: Mutex<String>,
+    /// Phones that this computer is connected to right now.
+    phones: Mutex<Vec<IpAddr>>,
     arrived: Condvar,
     replies: Mutex<HashMap<String, TcpStream>>,
 }
@@ -309,7 +315,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             Err(m) => reply(&stream, "500 Internal Server Error", text, m.as_bytes()),
         },
         ("POST", "/api/signin") => sign_in(&stream, s, &req),
-        ("POST", "/api/link/on") => match link_on(s) {
+        ("POST", "/api/link/on") => match link_on(s, &String::from_utf8_lossy(&req.body)) {
             Ok(address) => reply(&stream, "200 OK", text, address.as_bytes()),
             Err(e) => reply(&stream, "500 Internal Server Error", text, e.to_string().as_bytes()),
         },
@@ -317,6 +323,14 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             s.link.on.store(false, Ordering::SeqCst);
             s.link.replies.lock().unwrap().clear();
             s.link.inbox.lock().unwrap().clear();
+            reply(&stream, "200 OK", text, b"")
+        }
+        ("POST", "/api/tell") => {
+            let body = String::from_utf8_lossy(&req.body).to_string();
+            let (title, more) = body.split_once('\n').unwrap_or((&body, ""));
+            let mut c = Command::new("notify-send");
+            c.args(["-a", "Trine", "-i", "trine", "--", title, more]);
+            spawn_detached(c);
             reply(&stream, "200 OK", text, b"")
         }
         ("GET", "/api/link/next") => link_next(&stream, s),
@@ -550,10 +564,14 @@ fn open_setup(dir: &Path, name: &str) -> Result<(), String> {
 
 // ---------------------------------------------------------------- phone link
 
-fn link_on(s: &Arc<State>) -> io::Result<String> {
+fn link_on(s: &Arc<State>, id: &str) -> io::Result<String> {
+    if id.len() >= 6 && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        *s.link.id.lock().unwrap() = id.into();
+    }
     if !s.link.listening.load(Ordering::SeqCst) {
         let listener = TcpListener::bind(("0.0.0.0", LINK_PORT))?;
         s.link.listening.store(true, Ordering::SeqCst);
+        link_find(s);
         let s = s.clone();
         thread::spawn(move || {
             for conn in listener.incoming().flatten() {
@@ -570,10 +588,134 @@ fn link_on(s: &Arc<State>) -> io::Result<String> {
         });
     }
     s.link.on.store(true, Ordering::SeqCst);
-    // Connecting a UDP socket sends nothing; it only picks the outgoing address.
-    let ip = UdpSocket::bind("0.0.0.0:0").and_then(|u| u.connect("192.0.2.1:9").and_then(|_| u.local_addr()));
-    let ip = ip.map(|a| a.ip().to_string()).unwrap_or_else(|_| "127.0.0.1".into());
-    Ok(format!("{ip}:{LINK_PORT}"))
+    Ok(format!("{}:{LINK_PORT}", own_address()))
+}
+
+/// Connecting a UDP socket sends nothing; it only picks the outgoing address.
+fn own_address() -> Ipv4Addr {
+    let a = UdpSocket::bind("0.0.0.0:0").and_then(|u| u.connect("192.0.2.1:9").and_then(|_| u.local_addr()));
+    match a.map(|a| a.ip()) {
+        Ok(IpAddr::V4(ip)) => ip,
+        _ => Ipv4Addr::LOCALHOST,
+    }
+}
+
+const MDNS: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 251);
+
+/// Listens for phones that ask for Trine, and connects to them. The connection goes out from here,
+/// so that a firewall which blocks everything coming in is not in the way.
+fn link_find(s: &Arc<State>) {
+    // Firewalls usually let questions for names on the local network in. The other port is for networks that drop those.
+    for socket in [shared_udp(5353), UdpSocket::bind(("0.0.0.0", LINK_PORT))].into_iter().flatten() {
+        let s = s.clone();
+        thread::spawn(move || {
+            let _ = socket.set_read_timeout(Some(Duration::from_secs(20)));
+            let mut b = [0u8; 1500];
+            loop {
+                // Again and again, because the network can change. A second time does no harm.
+                let _ = socket.join_multicast_v4(&MDNS, &own_address());
+                let Ok((n, from)) = socket.recv_from(&mut b) else {
+                    thread::sleep(Duration::from_millis(200));
+                    continue;
+                };
+                if s.link.on.load(Ordering::SeqCst) && asks_for_trine(&b[..n]) && near(from.ip()) {
+                    link_call(&s, from.ip());
+                }
+            }
+        });
+    }
+}
+
+fn asks_for_trine(b: &[u8]) -> bool {
+    b.len() > 12 && b[2] & 0x80 == 0 && b[12..].windows(19).any(|w| w.eq_ignore_ascii_case(b"\x06_trine\x04_tcp\x05local\0"))
+}
+
+fn near(ip: IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(a) if a.is_private() || a.is_link_local() || a.is_loopback())
+}
+
+/// Other programs listen on this port too, so it has to be shared.
+#[cfg(target_os = "linux")]
+fn shared_udp(port: u16) -> io::Result<UdpSocket> {
+    use std::os::fd::FromRawFd;
+    extern "C" {
+        fn socket(domain: i32, kind: i32, protocol: i32) -> i32;
+        fn setsockopt(fd: i32, level: i32, name: i32, value: *const i32, len: u32) -> i32;
+        fn bind(fd: i32, address: *const u8, len: u32) -> i32;
+    }
+    // SAFETY: plain calls with valid pointers and their real sizes; the socket belongs to UdpSocket from here on.
+    unsafe {
+        let fd = socket(2, 2 | 0o2000000, 0);
+        if fd < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let u = UdpSocket::from_raw_fd(fd);
+        setsockopt(fd, 1, 2, &1, 4);
+        let mut a = [0u8; 16];
+        a[..2].copy_from_slice(&2u16.to_ne_bytes());
+        a[2..4].copy_from_slice(&port.to_be_bytes());
+        if bind(fd, a.as_ptr(), 16) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(u)
+    }
+}
+#[cfg(not(target_os = "linux"))]
+fn shared_udp(_: u16) -> io::Result<UdpSocket> {
+    Err(io::Error::from(io::ErrorKind::Unsupported))
+}
+
+/// Keeps two connections open to a phone, ready for its next questions, until it hangs up.
+fn link_call(s: &Arc<State>, ip: IpAddr) {
+    let mut phones = s.link.phones.lock().unwrap();
+    let here = phones.iter().filter(|p| **p == ip).count();
+    if phones.len() >= 8 {
+        return;
+    }
+    for _ in here..2 {
+        phones.push(ip);
+        let s = s.clone();
+        thread::spawn(move || {
+            while link_wait(&s, ip) {}
+            let mut p = s.link.phones.lock().unwrap();
+            if let Some(i) = p.iter().position(|p| *p == ip) {
+                p.swap_remove(i);
+            }
+        });
+    }
+}
+
+/// One connection. True when it was used, or only grew old.
+fn link_wait(s: &Arc<State>, ip: IpAddr) -> bool {
+    let Ok(c) = TcpStream::connect_timeout(&SocketAddr::new(ip, PHONE_PORT), Duration::from_secs(2)) else { return false };
+    let name: String = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().chars().filter(|c| c.is_ascii_alphanumeric() || " ._-".contains(*c)).take(40).collect();
+    let hello = format!("TRINE 1 {} {}\n", s.link.id.lock().unwrap(), if name.is_empty() { "Computer" } else { &name });
+    if c.set_nodelay(true).and_then(|_| c.set_read_timeout(Some(Duration::from_secs(1)))).and_then(|_| (&c).write_all(hello.as_bytes())).is_err() {
+        return false;
+    }
+    for _ in 0..90 {
+        if !s.link.on.load(Ordering::SeqCst) {
+            return false;
+        }
+        match c.peek(&mut [0]) {
+            Ok(0) => return false,
+            Ok(_) => {
+                if s.link.count.load(Ordering::SeqCst) >= LINK_WAITING {
+                    return true;
+                }
+                let s = s.clone();
+                s.link.count.fetch_add(1, Ordering::SeqCst);
+                thread::spawn(move || {
+                    let _ = link_receive(c, &s);
+                    s.link.count.fetch_sub(1, Ordering::SeqCst);
+                });
+                return true;
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => return false,
+        }
+    }
+    true
 }
 
 fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
