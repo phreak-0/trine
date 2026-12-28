@@ -8,8 +8,8 @@ android {
         minSdk 26
         // 28 is the newest level at which Android lets an app run programs it downloaded.
         targetSdk 28
-        versionCode 28
-        versionName '4.8'
+        versionCode 29
+        versionName '4.9'
     }
     // The interface is shared with the desktop app.
     sourceSets { main { assets.srcDirs = ['../../ui', '../linux'] } }

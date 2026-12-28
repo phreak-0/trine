@@ -22,6 +22,8 @@ interface Reach {
 
     void say(String text, boolean ask);
 
+    void done(String text);
+
     /** Rules that do not depend on the way. */
     final class Rules {
         /** Places where Android asks for the user's word. */

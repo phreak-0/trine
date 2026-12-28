@@ -291,6 +291,8 @@ final class Wire implements Reach {
 
     @Override public void say(String text, boolean ask) { bar.say(text, ask); }
 
+    @Override public void done(String text) { bar.done(text); }
+
     @Override public String shot(int most, int quality) throws IOException {
         byte[] b = ask("shot");
         if (b.length < 20) throw new IOException("The screen could not be read. Is the phone locked?");

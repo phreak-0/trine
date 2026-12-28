@@ -733,6 +733,30 @@ async function chatMenu(id, ev) {
     el('div.sep'), item('trash', 'Delete', '', () => askDelete(id, c.title), { bad: true }),
   ]);
 }
+/* ---- Trine's own color picker. It opens below its line, so the app behind it shows the color at once. */
+const hexRgb = h => { h = h.replace('#', ''); if (h.length === 3) h = [...h].map(x => x + x).join(''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+function rgbHsv([r, g, b]) { r /= 255; g /= 255; b /= 255; const v = Math.max(r, g, b), d = v - Math.min(r, g, b); return [d ? (v === r ? ((g - b) / d + 6) % 6 : v === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 : 0, v ? d / v : 0, v]; }
+const hsvHex = (h, s, v) => '#' + [5, 3, 1].map(n => { const k = (n + h / 60) % 6; return Math.round(255 * (v - v * s * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, '0'); }).join('');
+const PALETTE = ['#ededed', '#ff6b5e', '#ff9f45', '#f5c945', '#7ed067', '#4cb8f5', '#a980ff', '#f273b8'];
+function colorField(label, value, pick) {
+  if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) value = '#ededed'; let [h, s, v] = rgbHsv(hexRgb(value)), panel = null;
+  const now = () => hsvHex(h, s, v), dot = el('button.swatch', { type: 'button', 'aria-label': label, 'aria-expanded': 'false', style: `--c:${value}`, onclick: () => panel ? shut() : open() });
+  const shut = () => { panel.remove(); panel = null; dot.setAttribute('aria-expanded', 'false'); };
+  /** Follows the finger, and the arrow keys. `go` gets the place from 0 to 1. */
+  const drag = (n, go, key) => { const to = e => { const b = n.getBoundingClientRect(), c = x => Math.max(0, Math.min(1, x)); go(c((e.clientX - b.left) / b.width), c((e.clientY - b.top) / b.height)); }; n.onpointerdown = e => { e.preventDefault(); n.focus({ preventScroll: true }); n.setPointerCapture(e.pointerId); to(e); n.onpointermove = to; }; n.onpointerup = n.onpointercancel = () => { n.onpointermove = null; }; n.onkeydown = e => { const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); key(...d); } }; return n; };
+  function open() {
+    document.querySelectorAll('.swatch[aria-expanded=true]').forEach(x => x.click());
+    const field = drag(el('div.shade', { tabindex: '0', role: 'slider', 'aria-label': `${label}, strength and brightness` }, el('i')), (x, y) => { s = x; v = 1 - y; use(); }, (x, y) => { s = Math.max(0, Math.min(1, s + x * .03)); v = Math.max(0, Math.min(1, v + y * .03)); use(); });
+    const hue = drag(el('div.hue', { tabindex: '0', role: 'slider', 'aria-label': `${label}, hue`, 'aria-valuemin': '0', 'aria-valuemax': '360' }, el('i')), x => { h = Math.min(359.9, x * 360); use(); }, (x, y) => { h = (h + (x || y) * 4 + 360) % 360; use(); });
+    const hex = el('input.field', { 'aria-label': `${label}, code`, maxlength: '7', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', oninput: () => { const t = '#' + hex.value.trim().replace('#', ''); if (/^#[0-9a-f]{6}$/i.test(t)) { [h, s, v] = rgbHsv(hexRgb(t)); use(true); } }, onblur: () => { hex.value = now(); } });
+    const dots = PALETTE.map(c => el('button', { type: 'button', 'aria-label': c, style: `--c:${c}`, onclick: () => { [h, s, v] = rgbHsv(hexRgb(c)); use(); } }));
+    const draw = typing => { const c = now(); dot.style.setProperty('--c', c); field.style.setProperty('--h', `hsl(${h} 100% 50%)`); Object.assign(field.firstChild.style, { left: s * 100 + '%', top: (1 - v) * 100 + '%', background: c }); hue.firstChild.style.left = h / 3.6 + '%'; hue.firstChild.style.background = `hsl(${h} 100% 50%)`; hue.setAttribute('aria-valuenow', Math.round(h)); field.setAttribute('aria-valuetext', c); if (!typing) hex.value = c; dots.forEach((d, i) => d.setAttribute('aria-pressed', String(PALETTE[i] === c))); };
+    // While the finger moves, the app takes the new color once for each frame.
+    let frame = 0; const use = typing => { draw(typing); frame ||= requestAnimationFrame(() => { frame = 0; pick(now()); }); };
+    panel = el('div.line.col.picker', {}, field, hue, el('div.dots', {}, dots), hex); draw(); dot.closest('.line').after(panel); dot.setAttribute('aria-expanded', 'true'); panel.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  return dot;
+}
 function card(kids, width = 440) {
   closeLayer(); returnFocus = document.activeElement;
   const n = el('div.sheet.glass.dialog', { role: 'dialog', 'aria-modal': 'true', style: `width:min(${width}px,calc(100vw - 32px));height:max-content;max-height:80vh;border-radius:26px;inset:0;margin:auto;flex-direction:column;padding:0` }, el('div.pane', {}, kids));
@@ -946,8 +970,8 @@ const VIEWS = {
     return [el('h2', {}, 'Appearance'),
       el('div.themes', {}, Object.entries(THEMES).map(([k, t]) => { const c = k === 'custom' ? L.colors : t[dark ? 'dark' : 'light']; return el('button.theme', { type: 'button', 'aria-pressed': String(L.theme === k), onclick: () => setR(() => { L.theme = k; L.accent = ''; })() }, el('i', { style: `background:linear-gradient(${c[0]} 0 58%,${c[1]} 58%);--a:${k === 'custom' ? L.accent || c[2] : Array.isArray(t.accent) ? t.accent[dark ? 0 : 1] : t.accent}` }), t.name); })),
       group(line('Mode', '', seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], L.mode, setR(v => { L.mode = v; }))),
-        line('Accent color', 'Buttons and switches', L.accent ? btn('Reset', () => setR(() => { L.accent = ''; })()) : null, el('input', { type: 'color', 'aria-label': 'Accent color', value: L.accent || getComputedStyle(root).getPropertyValue('--accent').trim(), oninput: e => set(v => { L.accent = v; })(e.target.value) })),
-        L.theme === 'custom' ? line('Background colors', 'From top to bottom', ...L.colors.map((c, i) => el('input', { type: 'color', 'aria-label': 'Background color ' + (i + 1), value: c, oninput: e => set(v => { L.colors = L.colors.with(i, v); })(e.target.value) }))) : null,
+        line('Accent color', 'Buttons and switches', L.accent ? btn('Reset', () => setR(() => { L.accent = ''; })()) : null, colorField('Accent color', L.accent || getComputedStyle(root).getPropertyValue('--accent').trim(), set(v => { L.accent = v; }))),
+        L.theme === 'custom' ? line('Background colors', 'From top to bottom', ...L.colors.map((c, i) => colorField('Background color ' + (i + 1), c, set(v => { L.colors = L.colors.with(i, v); })))) : null,
         L.theme === 'black' ? null : line('Background', '', seg([['plain', 'Plain'], ['dunes', 'Dunes'], ['image', 'Photo']], L.wall, v => { if (v === 'image' && !wallpaper) return pickWall(redraw); setR(() => { L.wall = v; })(); }), L.wall === 'image' ? btn('Change', () => pickWall(redraw)) : null)),
       el('h3', {}, 'Glass'),
       group(line('Blur', '', slider('Blur', 0, 60, 1, L.blur, set(v => { L.blur = v; }))),
@@ -1589,7 +1613,7 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
   try {
     // The first time on this device, and when the AI and not the user chose to use one, there is a question.
     const first = own && !(PH ? S.phOwn : S.pcOwn), task = use.task || user.show || user.text;
-    if (first) { if (!await ask1(`Let the AI use this ${it}?`, PH ? 'It sees your screen and taps for you while a task runs. A bar with a Stop button stays on top. Close anything private first.' : 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', ic, signal)) { msg.text = 'All right, I did nothing.'; return; } S[PH ? 'phOwn' : 'pcOwn'] = true; saveS(); }
+    if (first) { if (!await ask1(`Let the AI use this ${it}?`, PH ? 'It sees your screen and taps for you while a task runs. A small button stays at the edge. Tap it to stop, or drag it away. Close anything private first.' : 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', ic, signal)) { msg.text = 'All right, I did nothing.'; return; } S[PH ? 'phOwn' : 'pcOwn'] = true; saveS(); }
     else if (asked && !before && !await ask1(`Use ${own ? `this ${it}` : `your ${it}`} for this?`, task, ic, signal)) { msg.text = 'All right, I did nothing.'; return; }
     A?.hold?.(true); if (PH && own) handsStop = () => stop.abort(); step('Looking at the screen');
     if (own && !PH) t.screens = S.link.screens = +await (await Host.pc('on')).text() || 1; else if (!own) t.screens = (await call('on').catch(e => { signal.throwIfAborted(); return call('on'); })).screens || 1; t.n %= t.screens;
@@ -1625,8 +1649,8 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
       send: async path => { if (own || PH) throw new Error('Sending files is not available here.'); await fromPc(path, signal); tell(`Sent ${path.split('/').pop()} to this phone`); }, ask: yes,
     }, { signal });
     msg.text = done || 'Done.'; msg.why = `Used ${deviceName(at)}`; msg.secs = (Date.now() - msg.at) / 1000;
-    if (PH && own) A.handsSay('Done. ' + msg.text.slice(0, 160), false); else if (OWN) Host.tell('Trine is done', msg.text); if (document.hidden) A?.tell?.(PH ? 'Trine is done' : 'Your computer is done', msg.text);
-  } catch (e) { if (PH && own) A.handsSay('Stopped', false); else if (document.hidden && e.name !== 'AbortError') A?.tell?.(`The task on your ${it} stopped`, e.message); throw e; }
+    if (PH && own) A.handsDone('Done. ' + msg.text.slice(0, 160)); else if (OWN) Host.tell('Trine is done', msg.text); if (document.hidden) A?.tell?.(PH ? 'Trine is done' : 'Your computer is done', msg.text);
+  } catch (e) { if (PH && own) A.handsDone('Stopped'); else if (document.hidden && e.name !== 'AbortError') A?.tell?.(`The task on your ${it} stopped`, e.message); throw e; }
   finally {
     T = null; islandNo(); handsAsk = null; A?.hold?.(false); view()?.over(); if (PH && own) { handsStop = () => {}; setTimeout(() => { if (!T) A.handsSay('', false); }, 5000); }
     if (own && !PH) { if (!S.link.control) Host.pc('off').catch(() => {}); else controlServe(); }

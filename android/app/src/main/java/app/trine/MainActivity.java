@@ -1099,7 +1099,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.8, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.9, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1412,6 +1412,13 @@ public class MainActivity extends Activity {
                 @Override public void answer(boolean yes) { js("handsAnswer(" + yes + ")"); }
             };
             h.say(text, ask);
+        }
+
+        /** The result, for a few seconds. */
+        @JavascriptInterface
+        public void handsDone(String text) {
+            Reach h = reach();
+            if (h != null) h.done(text);
         }
 
         @JavascriptInterface

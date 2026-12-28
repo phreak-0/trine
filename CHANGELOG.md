@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.9 (28 December 2026)
+- While an AI uses the phone, only a small button stays on top, at the edge. Tap it to see what happens and to stop, or drag it anywhere. It moves away by itself when the AI needs that spot, and opens only for a question
+- A color picker made for Trine, in place of the old one from Android
+
 ## 4.8 (28 December 2026)
 - No separate pages for the computer and the phone any more. Ask in any chat: "open Spotify on my PC", "on the phone, find a lo-fi mix on YouTube"
 - When phone access is on, an AI can also start this by itself, from less clear words. It asks before the first time in a chat

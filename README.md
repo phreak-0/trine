@@ -25,7 +25,7 @@ Write a message and Trine sends it to the AI that suits it best. If one reaches 
 - **Local AI.** Works offline, on the phone and the computer.
 - **Your computer from your phone.** The phone finds it by itself, even with the window closed. See the screen, click, type and send files. Same Wi-Fi only, encrypted.
 - **AI that uses your computer.** Ask in any chat, on the computer or on the phone: “open Spotify on my PC”. It moves the mouse and types. It is told to ask before it sends, buys, deletes or installs something.
-- **AI that uses your phone.** Ask in the same chat, and it opens apps, taps, swipes and types. Or use the phone yourself from the computer, with mouse and keyboard. Off until you allow it through wireless debugging, and a Stop button stays on top.
+- **AI that uses your phone.** Ask in the same chat, and it opens apps, taps, swipes and types. Or use the phone yourself from the computer, with mouse and keyboard. Off until you allow it through wireless debugging, and a small button to stop it stays at the edge.
 - **Phone access, if you turn it on.** The AI can write files, set alarms, open apps and build apps. You approve its commands.
 - **Your look.** Themes, your own colors, glass and blur.
 
