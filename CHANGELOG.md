@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.8 (28 December 2026)
+- No separate pages for the computer and the phone any more. Ask in any chat: "open Spotify on my PC", "on the phone, find a lo-fi mix on YouTube"
+- When phone access is on, an AI can also start this by itself, from less clear words. It asks before the first time in a chat
+- The screen of the other device shows small inside the answer. Tap it to see it large and to use it by hand. "Control my PC" and "show my phone" open it directly
+- Clear requests in English and Romanian start at once, without asking an AI first
+
 ## 4.7 (28 December 2026)
 - An AI can use the phone: open This phone, say what to do, and it opens apps, taps, swipes and types. It asks before it sends, buys or deletes
 - Use the phone from the computer, with mouse and keyboard: My phone, in the side panel of the computer

@@ -125,3 +125,15 @@ t('computer: a task from start to end', async () => {
   const stop = new AbortController(); answers.push('{"do":[["click",1,1]]}'); pc.act = async () => stop.abort(); await a.rejects(C.pcTask('x', pc, { signal: stop.signal, sleep: async () => {} }), { name: 'AbortError' });
 });
 
+
+t('knows when the user means a device', () => {
+  const at = x => { const r = C.deviceIntent(x); return r && r.at + (r.bare ? ' bare' : ''); };
+  for (const [x, y] of [['open Spotify on my PC', 'pc'], ['Can you turn the volume down on my computer?', 'pc'], ['control my PC', 'pc bare'], ['on the phone, control my pc', 'pc bare'], ['Control my PC and open the browser', 'pc'], ['On my computer, open the newest download', 'pc'], ['open YouTube on the phone and play lo-fi', 'phone'], ['show me my phone', 'phone bare'], ['show my pc screen', 'pc bare'], ['use my phone to text Ana hi', 'phone'],
+    ['deschide YouTube pe telefon', 'phone'], ['Poți să deschizi Chrome pe calculatorul meu?', 'pc'], ['controlează pc-ul', 'pc bare'], ['pe telefon, dă drumul la muzică', 'phone'], ['arată-mi telefonul', 'phone bare'],
+    ['how do I open a port on my pc?', null], ['write a story about my phone', null], ['why is my computer slow', null], ['what is the best phone', null], ['find out why Chrome is slow on my pc', null], ['use my phone as a hotspot', null], ['open the discussion with a joke', null], ['fix this code', null], ['the phone rang', null]]) a.equal(at(x), y, x);
+  a.ok(C.deviceNamed('is there space left on my laptop')); a.ok(!C.deviceNamed('explain microphones and pcb layouts'));
+});
+t('reads the block that starts a task', () => {
+  a.deepEqual(C.controlBlock('```control\nphone\nOpen YouTube\nand play lo-fi\n```'), { at: 'phone', task: 'Open YouTube\nand play lo-fi' }); a.equal(C.controlBlock('Use ```js\nphone\n```'), null); a.equal(C.controlBlock('```control\nfridge\nopen\n```'), null);
+  a.equal(C.withoutBlock('Sure.\n```control\npc\nx'), 'Sure.'); a.equal(C.withoutBlock('Sure.\n```con'), 'Sure.'); a.equal(C.withoutBlock('Code:\n```js'), 'Code:\n```js'); a.equal(C.withoutBlock('```js\nx\n```', true), '```js\nx\n```'); a.match(C.controlRule(['pc', 'phone'], true), /pc or phone/);
+});
