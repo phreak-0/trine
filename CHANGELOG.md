@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.7 (28 December 2026)
+- An AI can use the phone: open This phone, say what to do, and it opens apps, taps, swipes and types. It asks before it sends, buys or deletes
+- Use the phone from the computer, with mouse and keyboard: My phone, in the side panel of the computer
+- A bar with a Stop button stays on top of every app while the phone is used
+- It works through Android's wireless debugging. You pair once with the code that Android shows, and start it again after each restart of the phone
+- It needs Android 11 or newer and is off until you allow it. It does not type in password fields, and leaves Trine and Android's permission questions alone
+
 ## 4.6 (28 December 2026)
 - Connecting to the computer is sturdier. The computer now also looks for the phone by itself, replaces connections that died, and copes with clocks that differ. When it still fails, the phone says exactly why, and the computer shows when it last saw the phone
 - The computer tab works like the main chat: your messages, the answer, and the steps folded away. The chat stays until you erase it, and the AI understands follow-ups

@@ -23,6 +23,7 @@ import org.json.JSONObject;
 
 /** Programs that the AI may use for bigger jobs. Each comes from its makers' page on GitHub and is checked before use. */
 final class Tools {
+    static final String WIRE = "adb";
     private static final String GITHUB = "https://github.com/";
 
     private static final class Part {
@@ -58,6 +59,9 @@ final class Tools {
                 new Part("https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip", "db1cea2c4454d5f9c5a802646b2d1cf560b4ee7badbe23e51ab8e1881bb50fc2", "zip:build-tools/aapt2", null),
                 new Part(GITHUB + "google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar", "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29", "bundletool.jar", null),
                 new Part("https://raw.githubusercontent.com/Sable/android-platforms/1e98db1a199e8f7f85541af26bfc27019501b132/android-35/android.jar", "4566663c3876e022b4fa4ced8c8697c4ab1688267f090114fd92d027b32e619b", "android.jar", null)));
+        // Only for the user, under Settings, This phone. AIs do not see it.
+        ALL.put(WIRE, new Tool("Wireless debugging", "Google's adb, to tap and type in other apps", null, 15,
+                new Part("https://github.com/lzhiyong/android-sdk-tools/releases/download/35.0.2/android-sdk-tools-static-aarch64.zip", "db1cea2c4454d5f9c5a802646b2d1cf560b4ee7badbe23e51ab8e1881bb50fc2", "zip:platform-tools/adb", null)));
         ALL.put("exe", new Tool("EXE builder", "Makes Windows programs (.exe) on this phone", null, 68,
                 new Part(GITHUB + "actions/go-versions/releases/download/1.27.5-48338844906/go-1.27.5-linux-arm64.tar.gz", "09768b1ef529e44403144086643f94a50124bad4fc27b25454e887882dfa18d4", "tar:./", "(test|api|doc|misc)/.*")));
         ALL.put("python", new Tool("Python", "Scripts, data and automation, with pip for more", null, 27,
@@ -83,6 +87,8 @@ final class Tools {
         this.background = background;
         home = new File(helpers.root, "opt/tools");
     }
+
+    File wire() { return new File(home, WIRE + "/adb"); }
 
     private File mark(String id) {
         return new File(home, id + "/.ready");
@@ -244,12 +250,13 @@ final class Tools {
             StringBuilder s = new StringBuilder();
             for (Map.Entry<String, Tool> e : ALL.entrySet()) {
                 Tool t = e.getValue();
+                if (e.getKey().equals(WIRE)) continue;
                 s.append(e.getKey()).append("  ").append(t.name).append(". ").append(t.about).append(". ").append(ready(e.getKey()) ? "READY" : busy.containsKey(e.getKey()) ? "downloading, " + busy.get(e.getKey()) : t.mb + " MB, not installed").append('\n');
             }
             return s.append("Install one with: phone tool add NAME").toString();
         }
         final String name = w[2];
-        if (!ALL.containsKey(name)) return "There is no tool with that name. See: phone tool";
+        if (!ALL.containsKey(name) || name.equals(WIRE)) return "There is no tool with that name. See: phone tool";
         if (!ready(name) && !busy.containsKey(name)) {
             Tool t = ALL.get(name);
             int mb = t.mb + (t.needs != null && !ready(t.needs) ? ALL.get(t.needs).mb : 0);

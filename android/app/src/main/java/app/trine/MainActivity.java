@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private Helpers helpers;
     private volatile int working;
     private boolean held;
+    private Wire wire;
     private android.net.wifi.WifiManager.WifiLock wifi;
     /** Files that are coming in from the computer: name, place and stream. */
     private final Map<String, Object[]> arriving = new ConcurrentHashMap<>();
@@ -251,6 +252,8 @@ public class MainActivity extends Activity {
                 });
             }
         });
+        wire = new Wire(this, tools.wire());
+        pool.execute(new Runnable() { @Override public void run() { if (wire.check()) js("handsNow()"); } });
         receive(getIntent());
         web.loadUrl("https://" + HOST + "/");
     }
@@ -605,6 +608,8 @@ public class MainActivity extends Activity {
         if (l != null) for (InetAddress a : l.getDnsServers()) if (a.getHostAddress().indexOf('%') < 0) d.append("nameserver ").append(a.getHostAddress()).append('\n');
         helpers.dns = d.append("nameserver 8.8.8.8\n").toString();
     }
+
+    private Reach reach() { return wire != null && wire.up() ? wire : null; }
 
     private void js(final String code) {
         runOnUiThread(new Runnable() {
@@ -1094,7 +1099,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.6, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.7, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1333,6 +1338,81 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String phoneName() { return Build.MODEL; }
+
+        /** "" where Android is too old for it, otherwise "on" or "off". */
+        @JavascriptInterface
+        public String handsState() { return Build.VERSION.SDK_INT < 30 ? "" : reach() != null ? "on" : "off"; }
+
+        /** Pairs with the phone's wireless debugging and starts the helper. What happens comes back through wireSaid. */
+        @JavascriptInterface
+        public void wireGo() {
+            if (wire.busy()) return;
+            pool.execute(new Runnable() { @Override public void run() {
+                keep(1);
+                try {
+                    wire.start(new Wire.Tell() { @Override public void say(String t, String kind) { js("wireSaid(" + org.json.JSONObject.quote(t) + ",'" + kind + "')"); } });
+                } finally {
+                    keep(-1);
+                }
+            } });
+        }
+
+        @JavascriptInterface
+        public void wireEnd() {
+            pool.execute(new Runnable() { @Override public void run() {
+                if (wire.busy()) wire.stop();
+                else wire.end();
+                js("wireSaid('','')");
+            } });
+        }
+
+        /** Android's Developer options, or the page with the build number that switches them on. */
+        @JavascriptInterface
+        public void wireOpen(final boolean about) {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try {
+                    startActivity(new Intent(about ? android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS : android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (RuntimeException e) {
+                    js("toast('Turn on Developer options first: tap Build number seven times')");
+                }
+            } });
+        }
+
+        /** One step on this phone: "shot", "act" or "app". The answer comes back through handsBack. */
+        @JavascriptInterface
+        public void handsDo(final String id, final String what, final String text, final boolean ai) {
+            if (!id.matches("[0-9a-z]{4,40}")) return;
+            pool.execute(new Runnable() { @Override public void run() {
+                boolean ok = false;
+                String back = "";
+                try {
+                    Reach h = reach();
+                    if (h == null) throw new IOException("Turn this on first, under Settings, This phone.");
+                    if (what.equals("shot")) {
+                        String[] w = text.split(" ");
+                        back = h.shot(Math.max(240, Math.min(1440, Integer.parseInt(w[0]))), Math.max(30, Math.min(90, Integer.parseInt(w[1]))));
+                    } else if (what.equals("act")) h.act(text, ai);
+                    else if (what.equals("app")) back = h.open(text);
+                    ok = true;
+                } catch (IOException e) {
+                    back = String.valueOf(e.getMessage());
+                } catch (RuntimeException e) {
+                    back = "This did not work on this phone.";
+                }
+                js("handsBack('" + id + "'," + ok + "," + org.json.JSONObject.quote(back) + ")");
+            } });
+        }
+
+        @JavascriptInterface
+        public void handsSay(String text, boolean ask) {
+            Reach h = reach();
+            if (h == null) return;
+            Bar.owner = new Bar.Owner() {
+                @Override public void stop() { js("handsStop()"); }
+                @Override public void answer(boolean yes) { js("handsAnswer(" + yes + ")"); }
+            };
+            h.say(text, ask);
+        }
 
         @JavascriptInterface
         public String linkReport() { return link.report(); }

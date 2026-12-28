@@ -8,7 +8,7 @@ def constants(cls):
     t = subprocess.run(['javap', '-constants', '-cp', jar, cls], capture_output=True, text=True, check=True).stdout
     return {m[1]: int(m[2]) & 0xffffffff for m in re.finditer(r'int (\w+) = (-?\d+);', t)}
 ATTR, STYLE, COLOR = (constants('android.R$' + k) for k in ('attr', 'style', 'color'))
-ENUM = {'launchMode': {'singleTask': 2}, 'windowSoftInputMode': {'adjustResize': 0x10}, 'configChanges': dict(locale=4, keyboard=0x10, keyboardHidden=0x20, orientation=0x80, screenLayout=0x100, uiMode=0x200, screenSize=0x400, smallestScreenSize=0x800, density=0x1000, layoutDirection=0x2000, fontScale=0x40000000)}
+ENUM = {'launchMode': {'singleTask': 2}, 'windowSoftInputMode': {'adjustResize': 0x10}, 'configChanges': dict(locale=4, keyboard=0x10, keyboardHidden=0x20, orientation=0x80, screenLayout=0x100, uiMode=0x200, screenSize=0x400, smallestScreenSize=0x800, density=0x1000, layoutDirection=0x2000, fontScale=0x40000000), 'accessibilityEventTypes': {'typeWindowStateChanged': 32}, 'accessibilityFeedbackType': {'feedbackGeneric': 16}}
 # Our own resources, in id order: (type, name)
 RES = [('color', 'base'), ('drawable', 'ic_front'), ('mipmap', 'ic_launcher'), ('style', 'App')]
 TYPES = ['color', 'drawable', 'mipmap', 'style']
@@ -33,7 +33,7 @@ def value(attr, v):
     if re.fullmatch('#[0-9A-Fa-f]{8}', v): return 0x1c, int(v[1:], 16)
     if m := re.fullmatch(r'(\d+)dp', v): return 5, int(m[1]) << 8 | 1
     if attr.startswith('viewport'): return 4, struct.unpack('<I', struct.pack('<f', float(v)))[0]
-    if attr in ('versionCode', 'minSdkVersion', 'targetSdkVersion', 'compileSdkVersion'): return 0x10, int(v)
+    if attr in ('versionCode', 'minSdkVersion', 'targetSdkVersion', 'compileSdkVersion', 'notificationTimeout'): return 0x10, int(v)
     return None
 
 def compile_xml(root):

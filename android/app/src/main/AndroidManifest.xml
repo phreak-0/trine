@@ -6,6 +6,8 @@
     <!-- Lets downloads and answers finish with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- For the bar with the Stop button when the phone is used through wireless debugging. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Asked for only when the user lets Trine look for chat exports in Downloads. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <!-- Asked for only when the user turns on phone access. -->

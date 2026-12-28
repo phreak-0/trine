@@ -314,3 +314,7 @@ html[data-still] *{animation:none!important;transition:none!important}
 #remote .view[hidden]{display:none}
 .me.up{color:var(--ink)}.me.up[hidden]{display:none}.news{margin:0 0 14px;padding-left:20px;display:grid;gap:6px;line-height:1.45}
 .meter{height:4px;border-radius:2px;background:var(--raise);overflow:hidden;margin:4px 0 16px}.meter[hidden]{display:none}.meter i{display:block;height:100%;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .3s}
+
+/* A phone on the computer's screen: tall, with the chat beside it. */
+#remote.phone .view:focus-visible{outline:2px solid color-mix(in srgb,var(--fg) 45%,transparent);outline-offset:2px}
+@media(min-width:700px){#remote.phone:not(.own){display:grid;grid-template:auto minmax(0,1fr) auto auto/minmax(260px,44%) minmax(0,1fr);gap:8px 20px}#remote.phone:not(.own) header{grid-area:1/1/2/3}#remote.phone:not(.own) .view{grid-area:2/1/5/2;height:auto;max-height:none}#remote.phone:not(.own)>.thread{grid-area:2/2;max-width:none}#remote.phone:not(.own)>.keys{grid-area:3/2;max-width:none}#remote.phone:not(.own)>.task{grid-area:4/2;max-width:none}}
