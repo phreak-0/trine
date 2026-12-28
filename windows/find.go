@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,7 +51,8 @@ func linkFind() {
 			}
 			ip := from.IP.To4()
 			if link.on.Load() && asksForTrine(b[:n]) && ip != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLoopback()) {
-				linkCall(ip.String())
+				askedAt.Store(time.Now().Unix())
+				linkCall(ip.String(), true)
 			}
 		}
 	}
@@ -71,9 +75,18 @@ func asksForTrine(b []byte) bool {
 }
 
 // linkCall keeps two connections open to a phone, ready for its next questions, until it hangs up.
-func linkCall(ip string) {
+// A phone that asks has no connection left. What this side still holds is then dead, and is replaced.
+func linkCall(ip string, asked bool) {
 	link.mu.Lock()
 	defer link.mu.Unlock()
+	if asked && time.Since(link.last) > 1500*time.Millisecond {
+		link.turn++
+		clear(link.phones)
+	}
+	turn := link.turn
+	if link.phones[ip] < 2 {
+		link.last = time.Now()
+	}
 	if len(link.phones) >= 4 && link.phones[ip] == 0 {
 		return
 	}
@@ -81,8 +94,8 @@ func linkCall(ip string) {
 		link.phones[ip]++
 		go func() {
 			// A phone in use can be away for a moment, for example while its Wi-Fi changes.
-			for missed := 0; missed <= 12 && link.on.Load(); {
-				if linkWait(ip) {
+			for missed := 0; missed <= 12 && link.on.Load() && now(turn); {
+				if linkWait(ip, turn) {
 					missed = 0
 					continue
 				}
@@ -93,6 +106,9 @@ func linkCall(ip string) {
 			}
 			link.mu.Lock()
 			defer link.mu.Unlock()
+			if link.turn != turn {
+				return
+			}
 			if link.phones[ip]--; link.phones[ip] <= 0 {
 				delete(link.phones, ip)
 			}
@@ -101,7 +117,7 @@ func linkCall(ip string) {
 }
 
 // linkWait is one connection. True when it was used, or only grew old.
-func linkWait(ip string) bool {
+func linkWait(ip string, turn int) bool {
 	c, err := net.DialTimeout("tcp4", net.JoinHostPort(ip, phonePort), 2*time.Second)
 	if err != nil {
 		return false
@@ -126,11 +142,60 @@ func linkWait(ip string) bool {
 			link.dialed <- readFirst{c, r}
 			return true
 		}
-		if ne, ok := err.(net.Error); !ok || !ne.Timeout() {
+		if ne, ok := err.(net.Error); !ok || !ne.Timeout() || !now(turn) {
 			c.Close()
 			return false
 		}
 	}
 	c.Close()
 	return link.on.Load()
+}
+
+func now(turn int) bool {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	return link.turn == turn
+}
+
+var askedAt atomic.Int64
+
+func nearPhone(s string) bool {
+	ip := net.ParseIP(strings.TrimSpace(s))
+	return ip != nil && ip.To4() != nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
+}
+
+func rememberPhone(ip string) {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	if nearPhone(ip) && link.phone != ip {
+		link.phone = ip
+		os.WriteFile(filepath.Join(dir, "phone"), []byte(ip), 0o600)
+	}
+}
+
+// linkSeek also looks where the phone was before, because not every network carries its question.
+func linkSeek() {
+	for n := 1; ; n++ {
+		time.Sleep(3 * time.Second)
+		link.mu.Lock()
+		ip := link.phone
+		link.mu.Unlock()
+		busy := windows.Load() > 0 || time.Since(time.Unix(usedAt.Load(), 0)) < 10*time.Minute
+		if link.on.Load() && ip != "" && (busy || n%5 == 0) {
+			linkCall(ip, false)
+		}
+	}
+}
+
+// linkInfo says how long ago a phone asked, how long ago one was served, and where it is.
+func linkInfo() string {
+	ago := func(t int64) int64 {
+		if t == 0 {
+			return -1
+		}
+		return time.Now().Unix() - t
+	}
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	return fmt.Sprintf("%d %d %s", ago(askedAt.Load()), ago(usedAt.Load()), link.phone)
 }

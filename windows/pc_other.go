@@ -16,3 +16,5 @@ func act(a action) error {
 	}
 	return nil
 }
+
+func activeScreen() int { return -1 }

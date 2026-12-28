@@ -277,6 +277,8 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		} else {
 			text(w, 200, a)
 		}
+	case "GET link/info":
+		text(w, 200, linkInfo())
 	case "POST link/stay":
 		stay.Store(string(body) == "1")
 		text(w, 200, "")
@@ -562,10 +564,11 @@ func signIn(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------- phone link
 
 type waiting struct {
-	w    http.ResponseWriter
-	mu   sync.Mutex
-	done chan struct{}
-	once sync.Once
+	taken atomic.Bool
+	w     http.ResponseWriter
+	mu    sync.Mutex
+	done  chan struct{}
+	once  sync.Once
 }
 
 func (p *waiting) finish() { p.once.Do(func() { close(p.done) }) }
@@ -588,6 +591,9 @@ type linkBox struct {
 	id     string
 	dialed dialed
 	phones map[string]int
+	turn   int       // a new one makes older connections to phones end
+	last   time.Time // of the latest calls to a phone
+	phone  string    // where the linked phone was
 	inbox  chan mail
 	open   map[string]*waiting
 	busy   atomic.Int32
@@ -616,7 +622,11 @@ func linkOn(id string) (string, error) {
 		link.server = &http.Server{Handler: http.HandlerFunc(linkReceive), ReadTimeout: 60 * time.Second, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 16 << 10}
 		go link.server.Serve(l)
 		go link.server.Serve(link.dialed)
+		if b, err := os.ReadFile(filepath.Join(dir, "phone")); err == nil && nearPhone(string(b)) {
+			link.phone = string(b)
+		}
 		linkFind()
+		go linkSeek()
 	}
 	link.on.Store(true)
 	ip := "127.0.0.1"
@@ -645,10 +655,25 @@ func linkReceive(w http.ResponseWriter, r *http.Request) {
 	link.mu.Unlock()
 	select {
 	case link.inbox <- mail{id, body}:
+		if ip, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			rememberPhone(ip)
+		}
 		go answerWithoutWindow()
-		select {
-		case <-p.done:
-		case <-r.Context().Done():
+		late := time.After(11 * time.Second)
+		for open := true; open; {
+			select {
+			case <-p.done:
+				open = false
+			case <-r.Context().Done():
+				open = false
+			case <-late: // nobody read it, so the phone should not wait for nothing
+				if late = nil; !p.taken.Load() {
+					p.mu.Lock()
+					text(w, 503, "")
+					p.mu.Unlock()
+					open = false
+				}
+			}
 		}
 	default:
 	}
@@ -661,13 +686,29 @@ func linkReceive(w http.ResponseWriter, r *http.Request) {
 }
 
 func linkNext(w http.ResponseWriter, r *http.Request) {
-	select {
-	case m := <-link.inbox:
+	var m mail
+	end := time.After(20 * time.Second)
+	for {
+		select {
+		case m = <-link.inbox:
+			link.mu.Lock()
+			p := link.open[m.id]
+			link.mu.Unlock()
+			if p == nil { // the phone gave up on this one
+				continue
+			}
+			p.taken.Store(true)
+		case <-end:
+			w.WriteHeader(204)
+			return
+		case <-r.Context().Done():
+			return
+		}
+		break
+	}
+	{
 		w.Header().Set("X-Id", m.id)
 		w.Write(m.body)
-	case <-time.After(20 * time.Second):
-		w.WriteHeader(204)
-	case <-r.Context().Done():
 	}
 }
 

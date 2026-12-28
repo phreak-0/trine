@@ -72,6 +72,11 @@ struct Link {
     /// The phone may still reach this computer when the window is closed.
     stay: AtomicBool,
     used: Mutex<Option<Instant>>,
+    /// When a phone last asked for this computer, and where the linked phone was.
+    asked: Mutex<Option<Instant>>,
+    phone: Mutex<Option<IpAddr>>,
+    dial: AtomicUsize,
+    dialed: Mutex<Option<Instant>>,
 }
 
 fn main() {
@@ -329,6 +334,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
                     let (n, more) = body.split_once(' ').unwrap_or((&body, ""));
                     pc::shot(n.parse().unwrap_or(0), more == "bare").map(pc::Shot::bmp)
                 }
+                "where" => Ok(pc::active().map_or("-1".into(), |n| n.to_string()).into_bytes()),
                 "act" => pc::parse(&body).and_then(|(n, a)| pc::act(n, &a)).map(|_| Vec::new()),
                 "list" => pc::list(&home(), &body).map(String::into_bytes),
                 "size" => pc::size(&home(), &body).map(String::into_bytes),
@@ -355,6 +361,11 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             Ok(address) => reply(&stream, "200 OK", text, address.as_bytes()),
             Err(e) => reply(&stream, "500 Internal Server Error", text, e.to_string().as_bytes()),
         },
+        ("GET", "/api/link/info") => {
+            let ago = |t: &Mutex<Option<Instant>>| t.lock().unwrap().map_or(-1, |t| t.elapsed().as_secs() as i64);
+            let ip = s.link.phone.lock().unwrap().map(|p| p.to_string()).unwrap_or_default();
+            reply(&stream, "200 OK", text, format!("{} {} {}", ago(&s.link.asked), ago(&s.link.used), ip).as_bytes())
+        }
         ("POST", "/api/link/stay") => {
             s.link.stay.store(req.body == b"1", Ordering::SeqCst);
             reply(&stream, "200 OK", text, b"")
@@ -616,6 +627,7 @@ fn link_on(s: &Arc<State>, id: &str) -> io::Result<String> {
         let listener = TcpListener::bind(("0.0.0.0", LINK_PORT))?;
         s.link.listening.store(true, Ordering::SeqCst);
         link_find(s);
+        link_seek(s);
         let s = s.clone();
         thread::spawn(move || {
             for conn in listener.incoming().flatten() {
@@ -663,7 +675,8 @@ fn link_find(s: &Arc<State>) {
                     continue;
                 };
                 if s.link.on.load(Ordering::SeqCst) && asks_for_trine(&b[..n]) && near(from.ip()) {
-                    link_call(&s, from.ip());
+                    *s.link.asked.lock().unwrap() = Some(Instant::now());
+                    link_call(&s, from.ip(), true);
                 }
             }
         });
@@ -710,11 +723,22 @@ fn shared_udp(_: u16) -> io::Result<UdpSocket> {
 }
 
 /// Keeps two connections open to a phone, ready for its next questions, until it hangs up.
-fn link_call(s: &Arc<State>, ip: IpAddr) {
+/// A phone that asks has no connection left. What this side still holds is then dead, and is replaced.
+fn link_call(s: &Arc<State>, ip: IpAddr, asked: bool) {
     let mut phones = s.link.phones.lock().unwrap();
+    let mut last = s.link.dialed.lock().unwrap();
+    if asked && last.is_none_or(|t| t.elapsed() > Duration::from_millis(1500)) {
+        s.link.dial.fetch_add(1, Ordering::SeqCst);
+        phones.clear();
+    }
+    let turn = s.link.dial.load(Ordering::SeqCst);
     let here = phones.iter().filter(|p| **p == ip).count();
     if phones.len() >= 8 {
         return;
+    }
+    let here = if phones.is_empty() { 0 } else { here };
+    if here < 2 {
+        *last = Some(Instant::now());
     }
     for _ in here..2 {
         phones.push(ip);
@@ -722,8 +746,8 @@ fn link_call(s: &Arc<State>, ip: IpAddr) {
         thread::spawn(move || {
             // A phone in use can be away for a moment, for example while its Wi-Fi changes.
             let mut missed = 0;
-            while s.link.on.load(Ordering::SeqCst) {
-                if link_wait(&s, ip) {
+            while s.link.on.load(Ordering::SeqCst) && s.link.dial.load(Ordering::SeqCst) == turn {
+                if link_wait(&s, ip, turn) {
                     missed = 0;
                     continue;
                 }
@@ -734,6 +758,9 @@ fn link_call(s: &Arc<State>, ip: IpAddr) {
                 thread::sleep(Duration::from_millis(400));
             }
             let mut p = s.link.phones.lock().unwrap();
+            if s.link.dial.load(Ordering::SeqCst) != turn {
+                return;
+            }
             if let Some(i) = p.iter().position(|p| *p == ip) {
                 p.swap_remove(i);
             }
@@ -742,7 +769,7 @@ fn link_call(s: &Arc<State>, ip: IpAddr) {
 }
 
 /// One connection. True when it was used, or only grew old.
-fn link_wait(s: &Arc<State>, ip: IpAddr) -> bool {
+fn link_wait(s: &Arc<State>, ip: IpAddr, turn: usize) -> bool {
     let Ok(c) = TcpStream::connect_timeout(&SocketAddr::new(ip, PHONE_PORT), Duration::from_secs(2)) else { return false };
     let name: String = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().chars().filter(|c| c.is_ascii_alphanumeric() || " ._-".contains(*c)).take(40).collect();
     let hello = format!("TRINE 1 {} {}\n", s.link.id.lock().unwrap(), if name.is_empty() { "Computer" } else { &name });
@@ -750,9 +777,6 @@ fn link_wait(s: &Arc<State>, ip: IpAddr) -> bool {
         return false;
     }
     for _ in 0..90 {
-        if !s.link.on.load(Ordering::SeqCst) {
-            return false;
-        }
         match c.peek(&mut [0]) {
             Ok(0) => return false,
             Ok(_) => {
@@ -767,7 +791,11 @@ fn link_wait(s: &Arc<State>, ip: IpAddr) -> bool {
                 });
                 return true;
             }
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                if !s.link.on.load(Ordering::SeqCst) || s.link.dial.load(Ordering::SeqCst) != turn {
+                    return false;
+                }
+            }
             Err(_) => return false,
         }
     }
@@ -775,6 +803,7 @@ fn link_wait(s: &Arc<State>, ip: IpAddr) -> bool {
 }
 
 fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
+    let peer = stream.peer_addr().ok().map(|a| a.ip());
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_secs(15)))?;
     stream.set_write_timeout(Some(Duration::from_secs(15)))?;
@@ -789,6 +818,13 @@ fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
     replies.insert(id.clone(), stream);
     drop(replies);
     *s.link.used.lock().unwrap() = Some(Instant::now());
+    if let Some(ip) = peer.filter(|ip| near(*ip) && !ip.is_loopback()) {
+        let mut p = s.link.phone.lock().unwrap();
+        if *p != Some(ip) {
+            *p = Some(ip);
+            let _ = fs::write(s.dir.join("phone"), ip.to_string());
+        }
+    }
     s.link.inbox.lock().unwrap().push_back((id.clone(), req.body));
     s.link.arrived.notify_one();
     // A window that was just closed still counts for a moment.
@@ -802,7 +838,39 @@ fn link_receive(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             break;
         }
     }
-    Ok(())
+    // Nobody read it. The phone then says so, instead of waiting for nothing.
+    for _ in 0..35 {
+        if !s.link.inbox.lock().unwrap().iter().any(|m| m.0 == id) {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    s.link.inbox.lock().unwrap().retain(|m| m.0 != id);
+    let waiting = s.link.replies.lock().unwrap().remove(&id);
+    match waiting {
+        Some(c) => reply(&c, "503 Service Unavailable", "text/plain", b""),
+        None => Ok(()),
+    }
+}
+
+/// Not every network carries the question of the phone. This computer therefore also looks where the phone was before.
+fn link_seek(s: &Arc<State>) {
+    if let Some(ip) = fs::read_to_string(s.dir.join("phone")).ok().and_then(|t| t.trim().parse().ok()).filter(|ip| near(*ip)) {
+        *s.link.phone.lock().unwrap() = Some(ip);
+    }
+    let s = s.clone();
+    thread::spawn(move || {
+        let mut n = 0u32;
+        loop {
+            thread::sleep(Duration::from_secs(3));
+            n = n.wrapping_add(1);
+            let busy = s.windows.load(Ordering::SeqCst) > 0 || s.link.used.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_secs(600));
+            let ip = *s.link.phone.lock().unwrap();
+            if let (true, true, Some(ip)) = (s.link.on.load(Ordering::SeqCst), busy || n % 5 == 0, ip) {
+                link_call(&s, ip, false);
+            }
+        }
+    });
 }
 
 fn hung_up(c: &TcpStream) -> bool {

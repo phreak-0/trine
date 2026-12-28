@@ -118,6 +118,10 @@ t('computer: a task from start to end', async () => {
   const did = [], said = [], answers = ['{"say":"Look","do":[["files","Downloads"]]}', 'hm', '{"say":"Send","do":[["ask","Send a.pdf?"],["send","Downloads/a.pdf"]]}', '{"say":"Now","do":[["send","Downloads/a.pdf"],["key","enter"]]}', '{"say":"","do":[["done","Sent."]]}'], texts = [];
   const pc = { look: async () => ({ img: 'x', w: 100, h: 100 }), think: async (t, i, d) => { texts.push([t, d]); return answers.shift(); }, act: async s => did.push(s), open: async () => {}, files: async () => 'a.pdf', send: async f => did.push('send ' + f), ask: async q => (did.push('ask ' + q), true), say: s => said.push(s) };
   a.equal(await C.pcTask('Send me the pdf', pc, { sleep: async () => {} }), 'Sent.'); a.deepEqual(did, ['ask Send a.pdf?', 'send Downloads/a.pdf', 'key SCREEN enter']); a.match(texts[1][0], /a\.pdf/); a.match(texts[2][1], /not one JSON/); a.match(texts[3][1], /answered YES/); a.deepEqual(said, ['Look', 'Send', 'Now']);
+  { // the desktop says that the focus went to another screen
+    const seen = [], dots = [new Uint8Array(576), new Uint8Array(576)], say = ['{"say":"a","do":[["click",1,1]]}', '{"say":"","do":[["done","x"]]}']; let k = 0;
+    await C.pcTask('x', { look: async () => ({ w: 10, h: 10, img: '', n: k++ ? 1 : 0, all: dots }), peek: async () => dots, act: async () => {}, say() {}, screen: async () => {}, think: async t => (seen.push(t), say.shift()) }, { sleep: async () => {} }); a.match(seen[1], /You are on screen 2 now, because a window opened there/);
+  }
   const stop = new AbortController(); answers.push('{"do":[["click",1,1]]}'); pc.act = async () => stop.abort(); await a.rejects(C.pcTask('x', pc, { signal: stop.signal, sleep: async () => {} }), { name: 'AbortError' });
 });
 

@@ -294,6 +294,8 @@ func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte)
 		n, more, _ := strings.Cut(string(body), " ")
 		i, _ := strconv.Atoi(n)
 		out, err = screenshot(i, more == "bare")
+	case "where":
+		out = []byte(strconv.Itoa(activeScreen()))
 	case "act":
 		var a action
 		if a, err = parseAction(string(body)); err == nil {

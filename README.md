@@ -23,7 +23,7 @@ Write a message and Trine sends it to the AI that suits it best. If one reaches 
 - **One chat, every AI.** Auto picks for each message, or you choose.
 - **Shared memory.** Switching AI does not mean sending the whole chat again.
 - **Local AI.** Works offline, on the phone and the computer.
-- **Your computer from your phone.** The phone finds it by itself, even with the window closed. See every screen, use the touchpad, type and send files. Same Wi-Fi only, encrypted.
+- **Your computer from your phone.** The phone finds it by itself, even with the window closed. See the screen, click, type and send files. Same Wi-Fi only, encrypted.
 - **AI that uses your computer.** Give it a task on the computer or from the phone, and it moves the mouse and types. It is told to ask before it sends, buys, deletes or installs something.
 - **Phone access, if you turn it on.** The AI can write files, set alarms, open apps and build apps. You approve its commands.
 - **Your look.** Themes, your own colors, glass and blur.
@@ -41,7 +41,7 @@ Then sign in: Claude needs Pro or higher, while free ChatGPT and Google accounts
 
 ## Good to know
 
-- Trine looks on GitHub once a day for a new version and asks before it installs one. You can turn that off.
+- Trine looks on GitHub for a new version when it opens and asks before it installs one. You can turn that off.
 - There is no Trine server and no tracking. Chats stay on your device, and messages go only to the AI that answers.
 - On a computer, API keys are saved in `secrets.json` **without encryption**. On Android they are encrypted.
 - An AI that controls your phone or computer can make mistakes, and text on a page can mislead it. Read what it asks, watch it, and close private things first.

@@ -39,6 +39,7 @@ final class Link {
     private final Map<String, Socket> busy = new ConcurrentHashMap<>();
     private final Map<String, Boolean> stopped = new ConcurrentHashMap<>();
     private ServerSocket server;
+    private volatile long heard;
 
     private static byte[] question() {
         ByteArrayOutputStream b = new ByteArrayOutputStream();
@@ -119,6 +120,7 @@ final class Link {
                     if (pcs.size() > 20) throw new IOException("too many");
                     pcs.put(w[2], p = new Pc());
                 }
+                heard = System.currentTimeMillis();
                 p.id = w[2];
                 p.name = w[3].replaceAll("[^A-Za-z0-9 ._-]", "");
                 p.ip = c.getInetAddress().getHostAddress();
@@ -159,6 +161,20 @@ final class Link {
         }
     }
 
+    /** What this phone knows when no computer answers: its Wi-Fi address, whether it can listen, and how long ago any computer called. */
+    String report() {
+        String at = "";
+        try {
+            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces()))
+                if (n.isUp() && !n.isLoopback() && !n.isPointToPoint())
+                    for (InetAddress a : Collections.list(n.getInetAddresses()))
+                        if (a instanceof Inet4Address && near(a) && (at.isEmpty() || n.getName().startsWith("wlan"))) at = a.getHostAddress();
+        } catch (IOException ignored) { }
+        boolean open;
+        synchronized (this) { open = server != null; }
+        return at + " " + (open ? 1 : 0) + " " + (heard == 0 ? -1 : (System.currentTimeMillis() - heard) / 1000);
+    }
+
     /** An open connection from this computer, or from any when the id is empty. */
     private Socket take(String pc, long wait) throws IOException {
         long end = System.currentTimeMillis() + wait, ask = 0;
@@ -188,7 +204,7 @@ final class Link {
             int status = 0;
             // The computer may hang up in the very moment that it is asked. The second one is then fresh.
             for (int again = 0; status == 0; again++) {
-                s = take(pc, 4000);
+                s = take(pc, 6000);
                 busy.put(id, s);
                 if (stopped.containsKey(id)) return;
                 try {

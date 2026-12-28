@@ -1094,7 +1094,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.5, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.6, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1333,6 +1333,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String phoneName() { return Build.MODEL; }
+
+        @JavascriptInterface
+        public String linkReport() { return link.report(); }
 
         @JavascriptInterface
         public String linkFound() { return link.found(); }

@@ -17,6 +17,11 @@ final class LinkLines {
             if (w[0].equals("seek")) new Thread(new Runnable() { @Override public void run() { link.seek(); } }).start();
             else if (w[0].equals("found")) say("found " + link.found());
             else if (w[0].equals("close")) link.close();
+            else if (w[0].equals("deaf")) {          // a network that does not carry the question
+                java.lang.reflect.Field f = Link.class.getDeclaredField("QUESTION");
+                f.setAccessible(true);
+                ((byte[]) f.get(null))[13] = (byte) (w[1].equals("1") ? 120 : 95);
+            }
             else if (w[0].equals("cancel")) link.cancel(w[1]);
             else if (w[0].equals("request")) new Thread(new Runnable() { @Override public void run() {
                 link.request(w[1], w[2].equals("-") ? "" : w[2], new String(Base64.getDecoder().decode(w[3]), StandardCharsets.UTF_8), new Link.Out() { @Override public void event(String what, byte[] d, int n) {

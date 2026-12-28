@@ -265,3 +265,22 @@ func act(a action) error {
 	pause(20)
 	return nil
 }
+
+// activeScreen is the one that holds the middle of the window in front.
+func activeScreen() int {
+	w, _, _ := user32.NewProc("GetForegroundWindow").Call()
+	var r rect
+	if w == 0 {
+		return -1
+	}
+	if ok, _, _ := user32.NewProc("GetWindowRect").Call(w, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return -1
+	}
+	x, y := (r.left+r.right)/2, (r.top+r.bottom)/2
+	for i, m := range monitors() {
+		if x >= m.left && x < m.right && y >= m.top && y < m.bottom {
+			return i
+		}
+	}
+	return -1
+}

@@ -368,7 +368,7 @@ function hello() {
   const line = (f, name, text, fn, b = 'Connect') => el('div.line', {}, mark(f), el('div', {}, el('b', {}, name), el('small', {}, text)), el('button.btn', { type: 'button', onclick: fn }, b));
   const pc = Host.kind === 'desktop', acc = () => settings('accounts'), mod = () => settings('models');
   box.append(el('p', {}, 'Connect one or more AIs to start.'), el('div.setup', {},
-    pc ? null : line('', 'Your PC', 'Use the plans you are signed in to there', acc, 'Link'),
+    pc ? null : line('', 'Your PC', 'Use the plans you are signed in to there', () => settings('computer'), 'Link'),
     line('claude', 'Claude', pc ? 'Your Claude plan or an API key' : 'API key', pc ? acc : mod),
     line('chatgpt', 'ChatGPT', pc ? 'Your ChatGPT plan or an API key' : 'API key', pc ? acc : mod),
     line('gemini', 'Gemini', 'A free key, made with your Google account', mod),
@@ -382,7 +382,8 @@ function signIns() {
     el('div.setup', {}, PLANS.map(x => planRow(x, again)).flat(),
       el('div.line', {}, mark(''), el('div', {}, el('b', {}, 'Your previous chats'), el('small', {}, 'Bring them in from all three')), el('button.btn', { type: 'button', onclick: () => settings('history') }, 'Bring in')),
       Host.local ? el('div.line', {}, mark('local'), el('div', {}, el('b', {}, Host.kind === 'android' ? 'AI on this phone' : 'AI on this computer'), el('small', {}, LOCAL_MODELS.filter(m => S.device.have[m.id]).map(m => m.name).join(', ') || 'Free and offline, no account')), el('button.btn', { type: 'button', onclick: () => settings('local') }, Object.keys(S.device.have).length ? 'Manage' : 'Choose')) : null,
-      el('div.line', {}, mark('local'), el('div', {}, el('b', {}, 'Other ways'), el('small', {}, Host.kind === 'android' ? 'Your PC, or an API key' : 'Connect an API key')), el('button.btn', { type: 'button', onclick: () => settings(Host.kind === 'android' ? 'accounts' : 'models') }, 'Open'))),
+      Host.kind === 'android' ? el('div.line', {}, mark('local'), el('div', {}, el('b', {}, 'Your computer'), el('small', {}, 'Use the AIs that are signed in there')), el('button.btn', { type: 'button', onclick: () => settings('computer') }, 'Connect')) : null,
+      el('div.line', {}, mark('local'), el('div', {}, el('b', {}, 'Other ways'), el('small', {}, 'Connect an API key')), el('button.btn', { type: 'button', onclick: () => settings('models') }, 'Open'))),
     el('div', { style: 'margin-top:18px' }, el('button.btn' + (any ? '.main' : ''), { type: 'button', onclick: () => { S.signed = true; saveS(); drawThread(); $('#input').focus(); } }, any ? 'Start chatting' : 'Skip for now')));
 }
 function meet() {
@@ -736,9 +737,9 @@ const askingNow = []; let islandOn = null;
 window.islandAsk = (id, title, text, yes, seconds, ic = 'tool') => { askingNow.push({ id, title, text, yes, ic, until: Date.now() + seconds * 1000 }); islandNext(); };
 /** Trine's own question. It never reaches Android, and a new one takes the place of the last. */
 let localAsk = 0;
-function islandLocal(title, text, ic, fn, bad = true, no = null, secs = 15) {
+function islandLocal(title, text, ic, fn, bad = true, no = null, secs = 15, words = ['No', 'Yes']) {
   for (let i = askingNow.length; i--;) if (askingNow[i].fn) askingNow.splice(i, 1)[0].no?.();
-  askingNow.push({ id: 'own-' + ++localAsk, title, text, yes: 'Yes', ic, fn, no, secs, bad, until: 0 }); if (islandOn?.fn) { islandOn.no?.(); islandClose(); } else islandNext();
+  askingNow.push({ id: 'own-' + ++localAsk, title, text, no2: words[0], yes: words[1], ic, fn, no, secs, bad, until: 0 }); if (islandOn?.fn) { islandOn.no?.(); islandClose(); } else islandNext();
 }
 /** Escape, Back or a tap elsewhere means no. */
 const islandNo = () => { if (!islandOn?.fn) return false; islandOn.no?.(); islandClose(); return true; };
@@ -749,7 +750,7 @@ function islandNext() {
   if (islandOn || !askingNow.length) return; const q = islandOn = askingNow.shift(); if (q.fn) q.until = Date.now() + q.secs * 1000; const left = q.until - Date.now(); if (left < 1000) { islandOn = null; return islandNext(); }
   const say = ok => { if (islandOn !== q) return; if (!q.fn) window.TrineAndroid?.islandAnswer?.(q.id, ok); islandClose(); if (q.fn) ok ? q.fn() : q.no?.(); };
   if (q.fn) q.timer = setTimeout(() => say(false), left);
-  const bar = el('div.left'), kids = [el('div.top', {}, el('i', {}, icon(q.ic)), el('div', {}, el('b', {}, q.title), ...islandText(q.text))), el('div.two', {}, el('button', { type: 'button', onclick: () => say(false) }, 'No'), el('button' + (q.bad ? '.bad' : ''), { type: 'button', onclick: () => say(true) }, q.yes)), bar];
+  const bar = el('div.left'), kids = [el('div.top', {}, el('i', {}, icon(q.ic)), el('div', {}, el('b', {}, q.title), ...islandText(q.text))), el('div.two', {}, el('button', { type: 'button', onclick: () => say(false) }, q.no2 || 'No'), el('button' + (q.bad ? '.bad' : ''), { type: 'button', onclick: () => say(true) }, q.yes)), bar];
   const n = el('div', { id: 'island', role: 'alertdialog', 'aria-label': q.title }, kids); if (q.fn) q.from = document.activeElement; document.body.append(n); if (q.fn && matchMedia('(hover:hover)').matches) n.querySelector('.two button').focus({ preventScroll: true });
   const w = n.offsetWidth, h = n.offsetHeight, still = low() || !S.look.motion; q.small = `inset(0 ${(w - 126) / 2}px ${h - 36}px ${(w - 126) / 2}px round 18px)`; q.full = `inset(0 0 0 0 round 28px)`;
   if (!still) { n.animate([{ clipPath: q.small }, { clipPath: q.full }], { duration: 340, easing: 'cubic-bezier(.22,1,.36,1)' }); kids.slice(0, 2).forEach((k, i) => k.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }], { duration: 200, delay: 110 + i * 40, fill: 'backwards' })); }
@@ -779,20 +780,31 @@ const PANES = [
   ...(window.TrineAndroid?.storage ? [['phone', 'Phone access', 'phone', '#c2566b', 'Files, alarms, apps and more'], ...(window.TrineAndroid.toolInfo ? [['tools', 'Tools', 'tool', '#5f7fb8', 'Code, compile and build apps'], ['security', 'Security', 'lock', '', 'Fingerprint, app lock, commands']] : [])] : []), ['look', 'Appearance', 'look', '#b0588f', 'Theme, glass and text'], ['general', 'General', 'gear', '#6d7b80', 'Name, instructions, thinking'],
   ['models', 'API keys', 'key', '#8a74c4', 'Other ways to connect'], ['usage', 'Usage', 'chart', '#3a9aa0', 'Tokens in the last 30 days'], ['data', 'Data', 'box', '#7a8a4e', 'Back up, restore, delete'],
 ];
+PANES.push(['updates', 'Updates', 'down', '', 'New versions of Trine']);
 if (Host.local) PANES.splice(2, 0, ['local', 'Local AI', 'chip', '#9a86c8', Host.kind === 'android' ? 'Free and offline, on this phone' : 'Free and offline, on this computer']);
 PANES.splice(Host.local ? 3 : 2, 0, ['skills', 'Skills', 'skill', '#5b9a8b', 'Extra know-how for Claude']);
 if (Host.kind === 'desktop' || window.TrineAndroid) PANES.splice(Host.local ? 4 : 3, 0, Host.kind === 'desktop' ? ['computer', 'Your phone', 'phone', '#c2566b', 'Control this computer from it'] : ['computer', 'Your computer', 'pc', '#c2566b', 'See it, control it, send files']);
+/* On a phone a few pages are enough. What is needed less often sits inside them. */
+const FEW = Host.kind !== 'desktop' && [
+  ['accounts', 'AIs', 'user', '', 'Accounts, local AI, skills and keys', ['local', 'skills', 'models']], ['computer', 'Your computer', 'pc', '', 'See it, control it, send files'],
+  ['general', 'Answers', 'chats', '', 'Instructions, Auto and memory', ['routing', 'memory']], ['phone', 'This phone', 'phone', '', 'What the AI may do, and security', ['tools', 'security']],
+  ['look', 'Appearance', 'look', '', 'Theme, glass and text'], ['data', 'Chats and data', 'box', '', 'Older chats, backup and usage', ['history', 'usage']], ['updates', 'Updates', 'down', '', 'New versions of Trine'],
+].filter(x => x[0] === 'general' || PANES.some(p => p[0] === x[0]));
+const inside = k => FEW && FEW.find(x => x[5]?.includes(k));
 let pane = 'accounts', drawPane = () => {};
 function settings(which) {
   const small = oneColumn(); document.body.classList.remove('side-open'); closeLayer(); returnFocus = document.activeElement;
   const nav = el('nav', { 'aria-label': 'Settings' }), body = el('div.pane'), sheet = el('div.sheet.glass', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Settings' });
-  const redraw = () => { if (!body.isConnected) return; const y = body.scrollTop; body.replaceChildren(...VIEWS[pane](redraw).flat().filter(Boolean)); body.scrollTop = y; }; drawPane = redraw;
+  const redraw = () => { if (!body.isConnected) return; const y = body.scrollTop; const l = VIEWS[pane](redraw).flat().filter(Boolean), sub = FEW && FEW.find(x => x[0] === pane)?.[5]?.map(k => PANES.find(p => p[0] === k)).filter(Boolean);
+    if (sub?.length) l.splice(1, 0, el('div.cards.sub', {}, sub.map(([k, n, ic, , t]) => el('button', { type: 'button', 'data-k': k, onclick: () => go(k) }, el('i.tile', {}, icon(ic)), el('div', {}, n, el('small', {}, t)), el('i.chev', {}, icon('next'))))));
+    body.replaceChildren(...l); body.scrollTop = y; }; drawPane = redraw;
   const go = k => { pane = k; nav.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-current', String(b.dataset.k === k))); sheet.classList.add('in'); redraw(); body.scrollTop = 0; };
   const signed = PLANS.filter(([id]) => S.plans[id] && clis.includes(PROVIDERS[id].cli)).length + ['google', 'anthropic', 'openai'].filter(k => keys[k]).length;
   nav.append(el('h2', {}, 'Settings'), el('button.who-card', { type: 'button', onclick: () => go('general') }, el('i.face', {}, (S.name || 'T')[0].toUpperCase()), el('div', {}, el('b', {}, S.name || 'Your name'), el('small', {}, signed ? `${signed} ${signed === 1 ? 'AI' : 'AIs'} connected` : 'No AI connected yet'))));
-  const cards = [[0, 3], [3, PANES.length - 3], [PANES.length - 3, PANES.length]].map(([a, b]) => el('div.cards', {}, PANES.slice(a, b).map(([k, n, ic, color, sub]) => el('button', { type: 'button', 'data-k': k, onclick: () => go(k) }, el('i.tile', {}, icon(ic)), el('div', {}, n, el('small', {}, sub)), el('i.chev', {}, icon('next'))))));
+  const list = FEW || PANES, parts = FEW ? [[0, FEW.length - 1], [FEW.length - 1, FEW.length]] : [[0, 3], [3, PANES.length - 4], [PANES.length - 4, PANES.length - 1], [PANES.length - 1, PANES.length]];
+  const cards = parts.map(([a, b]) => el('div.cards', {}, list.slice(a, b).map(([k, n, ic, color, sub]) => el('button', { type: 'button', 'data-k': k, onclick: () => go(k) }, el('i.tile' + (k === 'updates' && update ? '.new' : ''), {}, icon(ic)), el('div', {}, n, el('small', {}, k === 'updates' && update ? `Trine ${update.v} is ready` : sub)), el('i.chev', {}, icon('next'))))));
   nav.append(...cards);
-  const close = iconBtn('close', 'Close settings', closeLayer), back = iconBtn('back', 'All settings', () => { sheet.classList.remove('in'); nav.querySelector(`[data-k=${pane}]`)?.focus(); }); close.classList.add('close'); back.classList.add('backto');
+  const close = iconBtn('close', 'Close settings', closeLayer), back = iconBtn('back', 'Back', () => { const up = inside(pane); if (up) return go(up[0]); sheet.classList.remove('in'); nav.querySelector(`[data-k=${pane}]`)?.focus(); }); close.classList.add('close'); back.classList.add('backto');
   sheet.append(nav, body, back, close); $('#layer').append(el('div.veil', { onclick: closeLayer }), sheet);
   if (which || !small) go(which || pane); close.focus({ preventScroll: true });
 }
@@ -807,20 +819,24 @@ const status = {};
 const VIEWS = {
   skills: () => skillsPane(), computer: redraw => computerPane(redraw),
   general: redraw => [
-    el('h2', {}, 'General'),
+    el('h2', {}, FEW ? 'Answers' : 'General'),
     S.problem ? group(el('div.line.col', {}, el('b', {}, 'Trine closed by itself'), el('small', {}, S.problem.split('\n')[0].slice(0, 200)), el('div.row-btns', {}, btn('Copy details', () => copy(S.problem), '.main'), btn('Clear', () => { delete S.problem; saveS(); redraw(); })))) : null,
     group(line('Your name', 'Used in the greeting', el('input.field.mid', { value: S.name, 'aria-label': 'Your name', oninput: e => { S.name = e.target.value.trim(); saveS(); drawMe(); }, onchange: drawIfEmpty })),
       Host.kind === 'desktop' ? line('Enter sends the message', 'Shift+Enter adds a line. When off, Ctrl+Enter sends', toggle('Enter sends', S.enter, change(v => { S.enter = v; }))) : null),
     group(line('Show thinking', 'See the steps and the AI’s own thinking above each answer. Some AIs share more than others', toggle('Show thinking', S.think, change(v => { S.think = v; drawThread(); })))),
-    el('h3', {}, 'Updates'),
-    group(line(update ? `Trine ${update.v} is ready` : `Trine ${VERSION}`, status.update || (update ? `You have ${VERSION}` : S.updateAt ? `Up to date. Checked ${new Date(S.updateAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'), update ? btn('Update', () => updateCard(), '.main') : btn('Check now', async () => { status.update = 'Checking…'; redraw(); await checkUpdate(true); redraw(); })),
-      line('Look for updates', 'Asks GitHub once a day. Nothing about you or your chats is sent. You decide when to install', toggle('Look for updates', S.updates !== false, change(v => { S.updates = v; }))) ),
     el('h3', {}, 'Instructions for every AI'),
     el('textarea.field', { value: S.instructions, 'aria-label': 'Instructions for every AI', placeholder: 'For example: answer in Romanian, keep it short, I use Arch Linux.', oninput: e => { S.instructions = e.target.value; saveS(); } }),
     Host.kind === 'desktop' ? [el('h3', {}, 'Shortcuts'), group(...[['New chat', 'Alt+N'], ['Switch model', 'Alt+M'], ['Search', 'Ctrl+K'], ['Settings', 'Ctrl+,']].map(([a, b]) => line(a, '', b)))] : null].flat(),
 
+  updates: redraw => [
+    el('h2', {}, 'Updates'),
+    group(line(update ? `Trine ${update.v} is ready` : `Trine ${VERSION}`, status.update || (update ? `You have ${VERSION}` : S.updateAt ? `Up to date. Checked ${new Date(S.updateAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : 'Not checked yet'), update ? btn('Update', () => updateCard(), '.main') : btn('Check now', async () => { status.update = 'Checking…'; redraw(); await checkUpdate(true); redraw(); })),
+      update?.news?.length ? el('div.line.col', {}, el('b', {}, 'What is new'), el('ul.news', {}, update.news.slice(0, 8).map(t => el('li', {}, String(t))))) : null,
+      line('Check when Trine opens', 'Asks GitHub for the newest version. Nothing about you or your chats is sent, and you decide when to install', toggle('Check when Trine opens', S.updates !== false, change(v => { S.updates = v; })))),
+    group(line('All versions', 'What changed, and older versions', btn('Open', () => openUrl(REPO + '/releases'))))],
+
   accounts: redraw => [
-    el('h2', {}, 'Accounts'),
+    el('h2', {}, FEW ? 'AIs' : 'Accounts'),
     Host.kind === 'desktop' ? [
       el('p', {}, 'Sign in to each one yourself. Answers appear here in Trine and use that account’s own limits, so there is no API key and nothing extra to pay.'),
       group(...PLANS.map(x => planRow(x, redraw)).flat()),
@@ -831,12 +847,11 @@ const VIEWS = {
         group(...PLANS.map(x => planRow(x, redraw)).flat()),
         el('p', { style: 'margin-top:10px' }, 'The first time, Trine downloads the company’s own free app (Claude Code, Codex or Antigravity) from its official address, about 130 to 300 MB each. Use Wi-Fi.'),
         clis.length ? [el('h3', {}, 'Downloaded apps'), group(...PLANS.filter(([id]) => clis.includes(PROVIDERS[id].cli)).map(([id, tool]) => { const cli = PROVIDERS[id].cli; return line(tool, `${num(A.helperSize?.(cli) || 0)} MB`, cli === 'codex' ? null : btn('Update', async () => { A.helperRemove(cli, false); clis = await Host.clis(); planSignIn(id, redraw); }), btn('Remove', () => confirmBox(`Remove ${tool}?`, `This frees the space and signs you out of ${PROVIDERS[id].name} in Trine. Your chats stay.`, 'Remove', async () => { A.helperRemove(cli, true); S.plans[id] = false; saveS(); clis = await Host.clis(); drawIfEmpty(); settings('accounts'); }), '.bad')); }))] : null,
-        el('h3', {}, 'Gemini with a free key'), el('p', {}, 'A lighter way for Gemini: it needs no download.'), keyCard('google', redraw),
-        el('h3', {}, 'If you also have a PC'), linkCard(redraw)].flat(),
+        el('h3', {}, 'Gemini with a free key'), el('p', {}, 'A lighter way for Gemini: it needs no download.'), keyCard('google', redraw)].flat(),
   ].flat(),
 
   phone: redraw => [
-    el('h2', {}, 'Phone access'), el('p', {}, 'Turn it on with the phone button in the message box, only when you want it. The steps and the files it made are shown with each answer.'),
+    el('h2', {}, 'This phone'), el('p', {}, 'Turn it on with the phone button in the message box, only when you want it. The steps and the files it made are shown with each answer.'),
     group(line('Let the AI use my phone', '', toggle('Let the AI use my phone', S.act.on, v => { if (!v) setAct(false); else { S.act.ok = true; if (A.storage(false)) setAct(true); else { afterStorage = ok => { if (ok) setAct(true); else toast('Android did not allow access to storage'); redraw(); }; A.storage(true); } } }))),
     actRows(redraw),
     el('h3', {}, 'What it can do'), el('p', {}, 'Write, read and sort files. Set alarms and timers. Open apps, maps and settings. Switch the torch, change the volume, copy text, show a notification. Prepare messages, calls and calendar events for you to confirm.'),
@@ -950,7 +965,7 @@ const VIEWS = {
   },
 
   data: redraw => [
-    el('h2', {}, 'Data'), el('p', {}, Host.kind === 'android' ? 'Chats are stored inside the app. Keys are encrypted with the phone’s secure key store.' : 'Everything is in one folder that only your user account can open. Keys are stored there too, unencrypted, so do not share that folder.'),
+    el('h2', {}, FEW ? 'Chats and data' : 'Data'), el('p', {}, Host.kind === 'android' ? 'Chats are stored inside the app. Keys are encrypted with the phone’s secure key store.' : 'Everything is in one folder that only your user account can open. Keys are stored there too, unencrypted, so do not share that folder.'),
     group(line('Back up chats and settings', 'Keys are left out. Use the file to move to your phone or another computer', btn('Save backup', backup)),
       line('Restore a backup', 'Adds to what is already here', btn('Choose file', () => pickFiles(async l => { await bringIn(l, redraw); if (status.import) toast(status.import.text); }, '.json,application/json')))),
     canShortcut ? group(line('Add Trine to the Start menu and desktop', 'Keep Trine.exe where it is afterwards', btn('Add', async () => { try { await Host.shortcut(); toast('Added'); } catch { toast('That did not work. Right-click Trine.exe and pin it instead.'); } }))) : null,
@@ -1142,7 +1157,7 @@ async function pairAnswer(m) {
 }
 async function linkAnswer(m) {
   if (m.body.startsWith('{')) return pairAnswer(m);
-  const o = await linkOpen(S.link.code, m.id, m.body); if (!o) return; const { q, say } = o;
+  const o = await linkOpen(S.link.code, m.id, m.body, async () => { const l = (await load('settings', {})).link; if (!l?.code || l.code === S.link.code) throw 0; Object.assign(S.link, l); return l.code; }); if (!o) return; const { q, say } = o;
   try {
     if (/^pc\./.test(q.op)) return await controlAnswer(q, say);
     if (q.op === 'hello') return await say({ engines: engines(S, keys, clis) }, true);
@@ -1190,7 +1205,7 @@ async function syncNow() {
   } catch (e) { linked = []; drawPill(); status.pc = { bad: true, text: e.message }; throw e; } finally { syncing = false; }
 }
 function linkCard(redraw) {
-  if (S.link.address) return group(el('div.line', {}, el('div', {}, el('b', {}, S.link.name || 'Your PC'), note('pc') || el('small', {}, S.link.address)), el('div.end', {}, btn('Sync now', async () => { status.pc = { text: 'Syncing…' }; redraw(); await syncNow().catch(() => {}); redraw(); }), btn('Unlink', () => { S.link = { on: false, code: '', address: '' }; linked = []; delete status.pc; saveS(); drawPc(); drawIfEmpty(); redraw(); }, '.bad'))));
+  if (S.link.address) return group(el('div.line', {}, el('div', {}, el('b', {}, S.link.name || 'Your PC'), note('pc') || el('small', {}, S.link.address)), el('div.end', {}, btn('Sync now', async () => { status.pc = { text: 'Syncing…' }; redraw(); await syncNow().catch(() => {}); redraw(); }), btn('Erase', () => confirmBox('Erase this computer?', `This phone forgets ${S.link.name || 'it'} and the chat with it. You can connect again at any time.`, 'Erase', () => { S.link = { on: false, code: '', address: '' }; linked = []; pcLog = []; savePc(); delete status.pc; saveS(); drawPc(); drawIfEmpty(); settings('computer'); }), '.bad'))));
   if (Host.link) seekPcs(redraw);
   const f = el('input.field.code-in', { placeholder: '192.168.1.20:47616/ABCD-…', 'aria-label': 'Link code from your PC', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
   const go = async () => { const m = /^\s*(?:http:\/\/)?([\d.]+:\d+)\/([a-z0-9- ]{16,})\s*$/i.exec(f.value); if (!m) return toast('Copy the whole code from your PC'); S.link = { on: false, address: m[1], code: m[2] }; status.pc = { text: 'Connecting…' }; redraw(); try { await syncNow(); saveS(); drawPc(); } catch (e) { S.link = { on: false, code: '', address: '' }; } drawIfEmpty(); redraw(); };
@@ -1363,9 +1378,10 @@ async function checkUpdate(asked) {
   delete status.update; try { update = await findUpdate(AbortSignal.timeout(30000)); S.updateAt = Date.now(); saveS(); } catch (e) { if (asked) status.update = /signed/.test(e.message) ? e.message : 'Could not check. Look at the internet connection and try again.'; }
   drawUpdate(); if (asked && update) updateCard(); return update;
 }
-/** Once a day, some time after the start, and never while the battery is low. */
-function updateLater() { if (Host.back) return; setTimeout(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 72e6) checkUpdate(); }, 8000); setInterval(() => { if (S.updates !== false && !low() && !document.hidden && Date.now() - (S.updateAt || 0) > 864e5) checkUpdate(); }, 36e5); }
-async function updateCard() {
+/** At every start, and once a day while it stays open. */
+async function updateLook() { if (S.updates === false || document.hidden || !S.met || updating) return; const n = await checkUpdate(); if (n && !R && !$('#layer').firstChild) islandLocal(`Trine ${n.v} is ready`, String(n.news?.[0] || 'A new version of Trine.'), 'down', () => updateCard(true), false, null, 20, ['Later', 'Update']); }
+function updateLater() { if (Host.back) return; setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
+async function updateCard(now) {
   if (!update) return; const n = update, kind = await Host.updateKind().catch(() => ''), f = n.files?.[kind], bar = el('div.meter', { hidden: true }, el('i')), text = el('p.quiet', {}, f ? `${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB from GitHub. Your chats and settings stay.` : 'This copy cannot replace itself. Get the new one from GitHub.'), row = el('div.row-btns');
   const stop = new AbortController(), fail = m => { text.textContent = m; bar.hidden = true; updating = null; drawUpdate(); row.replaceChildren(btn('Later', closeLayer), btn('Try again', go, '.main')); };
   const finish = async () => { if (running.size) { text.textContent = 'The new version is in place. An answer is still being written.'; return row.replaceChildren(btn('Later', closeLayer), btn('Restart now', () => { running.clear(); finish(); }, '.main')); } row.replaceChildren(); text.textContent = 'Starting the new version…'; try { await Host.restart(); } catch (e) { text.textContent = e.message; } };
@@ -1378,6 +1394,7 @@ async function updateCard() {
   }
   row.append(btn('Later', closeLayer), f ? btn('Update now', go, '.main') : btn('Open GitHub', () => Host.open(REPO + '/releases/latest'), '.main'));
   card([el('h2', {}, `Trine ${n.v}`), el('ul.news', {}, (n.news || []).slice(0, 8).map(t => el('li', {}, String(t)))), text, bar, row], 460);
+  if (now && f) go();
 }
 
 /* ------------------------------------------------------------ this computer, used from the phone */
@@ -1421,7 +1438,11 @@ async function controlAnswer(q, say, self) {
   const txt = async (what, body) => (await Host.pc(what, body)).text();
   if (q.op === 'pc.on' && !self) { await controlServe(); if (!S.link.control) throw new Error(status.control || OFF); }
   if (q.op === 'pc.on') return say({ screens: S.link.screens || 1 }, true);
-  if (q.op === 'pc.screen') return say(await screenShot(q.n | 0, q.w === 0 ? 0 : Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare, q.all), true);
+  if (q.op === 'pc.screen') {
+    // The screen where the last window opened, unless the user or the AI went to another one since.
+    let n = q.n | 0, on = -1; if (q.auto && (S.link.screens || 1) > 1) { on = +await txt('where', '').catch(() => -1); if (on >= 0 && on !== q.base) n = on; } if (n !== q.n) q.have = '';
+    const s = await screenShot(n, q.w === 0 ? 0 : Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare, q.all); return say({ ...s, n, on }, true);
+  }
   if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 60)); } finally { mute = ''; } return say({}, true); }
   if (q.op === 'pc.open') { await Host.open(String(q.url)); return say({}, true); }
   if (q.op === 'pc.list') return say({ list: (await txt('list', String(q.path))).split('\n').filter(Boolean).map(l => { const [d, size, at, name] = l.split('\t'); return { dir: d === 'd', size: +size, at: +at, name }; }) }, true);
@@ -1430,9 +1451,17 @@ async function controlAnswer(q, say, self) {
   if (q.op === 'pc.write') return say({ name: await (await Host.pc('write', fromB64(q.b), { 'X-Id': String(q.fid), 'X-Name': encodeURIComponent(q.name), ...(q.first ? { 'X-First': '1' } : {}), ...(q.last ? { 'X-Last': '1' } : {}) })).text() }, true);
   throw new Error('Update Trine on both devices to use this.');
 }
+/** What this computer noticed of the phone, so that it is clear where a connection ends. */
+let phoneSeen = '', seenAt = 0;
+async function lookForPhone(redraw) {
+  if (Date.now() - seenAt < 2500) return; seenAt = Date.now(); const [asked, used, ip] = (await Host.linkInfo?.().catch(() => '') || '').split(' '), ago = n => n < 60 ? 'just now' : n < 3600 ? `${Math.round(n / 60)} min ago` : `${Math.round(n / 3600)} h ago`;
+  const t = +used >= 0 && used !== '' ? `Your phone ${ip ? `(${ip}) ` : ''}was connected ${ago(+used)}` : +asked >= 0 && asked ? `A phone looked for this computer ${ago(+asked)}. On the phone, tap Connect` : '';
+  if (t !== phoneSeen) { phoneSeen = t; redraw(); } setTimeout(() => { if (pane === 'computer' && $('.sheet')) lookForPhone(redraw); }, 3000);
+}
 function phoneGroup(redraw) {
+  if (S.link.on) lookForPhone(redraw);
   return [group(line('Let my phone use this computer', 'Your phone gets the same AIs and chats while both are on the same Wi-Fi. Everything between them is encrypted', toggle('Let my phone use this computer', S.link.on, async v => { S.link.on = v; if (v) S.link.code ||= newCode(); saveS(); await linkServe(); await controlServe(); redraw(); })),
-    S.link.on ? line('Connect a phone', status.link || 'On the phone, open Trine and tap My computer. This computer shows up there by itself, and you only say yes here') : null,
+    S.link.on ? line('Connect a phone', status.link || phoneSeen || 'On the phone, open Trine and tap My computer. This computer shows up there by itself, and you only say yes here') : null,
     S.link.on ? el('details.line.col.hand', {}, el('summary', {}, 'Use a code instead'), el('small', {}, 'Type this into Trine on the phone.'), el('div.join', {}, el('input.field.code-in', { readonly: true, value: linkAt ? `${linkAt}/${S.link.code}` : 'Starting…', 'aria-label': 'Link code' }), btn('Copy', () => copy(`${linkAt}/${S.link.code}`))), el('small', {}, 'Anyone with this code can use your AIs and read your chats, so keep it to yourself. A new code disconnects your phones.'), btn('Make a new code', () => { S.link.code = newCode(); saveS(); redraw(); })) : null,
     S.link.on ? line('Answer when the window is closed', 'Trine then rests in the background and wakes only when your phone asks. After a restart of the computer, open Trine once', toggle('Answer when the window is closed', S.link.stay !== false, v => { S.link.stay = v; saveS(); Host.linkStay(v).catch(() => {}); redraw(); })) : null,
     S.link.on ? line('Let my phone control this computer', status.control || 'See the screen, click, type and exchange files from the phone, by hand or with an AI. You can stop it here at any time', toggle('Let my phone control this computer', S.link.control, async v => { S.link.control = v; saveS(); await controlServe(); redraw(); })) : null),
@@ -1452,23 +1481,42 @@ async function inTime(signal, ms, go) {
 if (OWN) for (const [kind, l] of [['pointer', ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'wheel']], ['key', ['keydown', 'keypress', 'keyup', 'beforeinput', 'paste']]]) for (const t of l) addEventListener(t, e => { if (mute === kind && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); } }, { capture: true, passive: false });
 let R = null;                                                                                  // the open view
 const PCKEYS = [['Enter', 'enter'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'backspace'], ['Super', 'super'], ['Copy', 'ctrl+c'], ['Paste', 'ctrl+v'], ['Undo', 'ctrl+z'], ['Close', 'alt+f4'], ['Switch', 'alt+tab'], ['←', 'left'], ['↓', 'down'], ['↑', 'up'], ['→', 'right']];
+/* The chat with the AI that uses the computer. It stays until the user erases it. */
+let pcLog = null; const savePc = () => save('pc-chat', () => pcLog.slice(-60));
+const pcIdeas = ['Open my browser', 'Find my newest download', 'Turn the volume down'];
 async function remote() {
   if (!OWN && !S.link.address) return settings('computer'); if (R) return; closeLayer(); document.body.classList.remove('side-open');
-  const r = R = { n: S.pcScreen | 0, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, log: [], task: null, stop: new AbortController() };
-  const img = el('img', { alt: 'The screen of your computer', draggable: false }), view = el('div.view', {}, el('p.quiet', {}, 'Connecting…')), log = el('div.steps', { role: 'log', 'aria-live': 'polite' });
-  const say = (t, cls = '') => { r.log.push(t); log.append(el('p' + cls, {}, t)); while (log.children.length > 60) log.firstChild.remove(); log.hidden = false; log.scrollTop = 1e9; };
+  const r = R = { n: S.pcScreen | 0, base: -2, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, task: null, stop: new AbortController() };
+  pcLog ||= await load('pc-chat', []); if (R !== r) return;
+  const img = el('img', { alt: 'The screen of your computer', draggable: false }), view = el('div.view', { hidden: OWN }, el('p.quiet', {}, 'Connecting…')), thread = el('div.thread', { role: 'log', 'aria-live': 'polite' });
+  const row = m => {
+    if (m.role === 'user') return el('article.msg.user', {}, el('div.body', {}, m.text));
+    const live = r.task && m === pcLog.at(-1), open = m.open ?? false, last = m.steps.at(-1) || 'Looking at the screen';
+    const head = el('button.head' + (live ? '.busy' : ''), { type: 'button', 'aria-expanded': String(open), onclick: () => { m.open = !open; draw(); } }, live ? mark(m.family, true) : null, el('span.t', {}, live ? last : `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}`), el('i.chev', {}, icon('next')));
+    return el('article.msg', { 'aria-busy': String(!!live) }, m.steps.length || live ? el('div.process', {}, head, open ? el('div.inside', {}, m.steps.map(t => el('div.step', {}, t))) : null) : null,
+      m.end ? m.bad ? el('div.err', {}, el('p', {}, m.end)) : el('div.body', { html: markdown(m.end) }) : null,
+      live ? null : el('div.meta', {}, m.by ? el('span.who', {}, mark(m.family), el('b', {}, m.by)) : null, el('div.acts', {}, m.end ? iconBtn('copy', 'Copy', () => copy(m.end)) : null, m.task ? iconBtn('retry', 'Do it again', () => { if (!r.task) start(m.task); }) : null)));
+  };
+  const draw = () => {
+    erase.hidden = !pcLog.length; thread.replaceChildren(...(pcLog.length ? pcLog.slice(-40).map(row) : [el('div.start', {}, el('h2', {}, OWN ? 'What should I do here?' : 'What should I do on your computer?'), el('div.ideas', {}, pcIdeas.map(t => el('button', { type: 'button', onclick: () => { goal.value = t; goal.focus(); goal.oninput(); } }, t))))]));
+    thread.scrollTop = 1e9;
+  };
+  /** What happens during a task goes into its answer. */
+  const say = (t, cls = '') => { let m = pcLog.at(-1); if (cls === '.goal') { pcLog.push({ role: 'user', text: t, at: Date.now() }, { role: 'ai', steps: [], task: t, at: Date.now() }); } else { if (m?.role !== 'ai' || m.end) pcLog.push(m = { role: 'ai', steps: [], at: Date.now() }); if (cls === '.end' || cls === '.bad') { m.end = t; m.bad = cls === '.bad'; } else m.steps.push(t); } savePc(); draw(); };
   const act = a => pcCall('act', { a: a.replace('SCREEN', r.n) }).then(() => { r.soon = 1; r.wake?.(); }).catch(e => toast(e.message));
   const typed = el('input.field', { placeholder: 'Type on the computer', 'aria-label': 'Type on the computer', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if (typed.value) act('type SCREEN\n' + typed.value); else act('key SCREEN enter'); typed.value = ''; } } });
   const keysBox = el('div.keys', { hidden: true }, el('div.join', {}, typed, btn('Type', () => { if (typed.value) act('type SCREEN\n' + typed.value); typed.value = ''; }, '.main')), el('div.chips-row', {}, PCKEYS.map(([t, k]) => el('button.key', { type: 'button', onclick: () => act('key SCREEN ' + k) }, t))));
-  const goal = el('textarea.field', { rows: 1, placeholder: 'Tell the AI what to do', 'aria-label': 'Task for the AI', oninput: () => { goal.style.height = 'auto'; goal.style.height = Math.min(120, goal.scrollHeight) + 'px'; } });
-  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; if (OWN) view.hidden = on; box.classList.toggle('busy', on); };
-  const tabs = el('div.screens', { role: 'tablist', 'aria-label': 'Screens', hidden: true });
-  const drawTabs = () => { tabs.hidden = r.screens < 2; tabs.replaceChildren(...Array.from({ length: r.screens }, (_, i) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(i === r.n), onclick: () => { goScreen(i); if (OWN) peek(); } }, icon('pc'), `Screen ${i + 1}`))); };
-  const goScreen = n => { if (n === r.n) return; r.n = n; r.tag = ''; r.zoom = 1; r.x = r.y = 0; r.at = null; S.pcScreen = n; saveS(); drawTabs(); if (r.mine) tipOn(''); r.wake?.(); };
-  const keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }), state = el('small', {}, OWN ? '' : 'Connecting'), pad = OWN ? null : el('div.pad', { role: 'application', 'aria-label': 'Touchpad' }, el('p', {}, 'Touchpad'), el('small', {}, 'Slide to move and tap to click. Hold for a right click, two fingers to scroll.'));
-  const box = el('div' + (OWN ? '.own' : ''), { id: 'remote', role: 'dialog', 'aria-label': OWN ? 'This computer' : 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('div.who', {}, el('b', {}, OWN ? 'This computer' : S.link.name || 'Your computer'), OWN ? null : state), OWN ? null : keyBtn, OWN ? null : iconBtn('folder', 'Files', () => pcFiles('')), iconBtn('more', 'Options', e => menu(e.currentTarget, [item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }), item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })]))),
-    view, tabs, pad, log, keysBox, el('form.task', { onsubmit: e => { e.preventDefault(); if (r.task) return r.task.abort(); const t = goal.value.trim(); if (t) start(t); } }, goal, run));
-  log.hidden = true; document.body.append(box); document.body.classList.add('remote-open'); r.box = box;
+  const goal = el('textarea.say', { rows: 1, placeholder: 'Tell the AI what to do', 'aria-label': 'Task for the AI', oninput: () => { goal.style.height = 'auto'; goal.style.height = Math.min(140, goal.scrollHeight) + 'px'; }, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing && OWN && !e.shiftKey) { e.preventDefault(); box.querySelector('form').requestSubmit(); } } });
+  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; box.classList.toggle('busy', on); draw(); };
+  const goScreen = n => { if (n === r.n) return; r.n = n; r.tag = ''; r.zoom = 1; r.x = r.y = 0; r.at = null; S.pcScreen = n; saveS(); r.wake?.(); };
+  const pill = el('button.pill', { type: 'button', 'aria-haspopup': 'menu', 'aria-label': 'Which AI', onclick: e => modelMenu(e.currentTarget, id => { S.model = id; saveS(); drawPill(); same(); }) }), same = () => pill.replaceChildren(...[...$('#model').childNodes].map(x => x.cloneNode(true)));
+  const keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }), state = el('small', {}, OWN ? '' : 'Connecting');
+  const erase = iconBtn('trash', 'Erase this chat', () => islandLocal('Erase this chat?', 'What you asked here and what the AI did goes away. Your computer stays connected.', 'trash', () => { if (r.task) r.task.abort(); pcLog = []; savePc(); draw(); }));
+  const more = e => menu(e.currentTarget, [OWN ? null : item('folder', 'Files on the computer', '', () => pcFiles('')), item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }),
+    ...(OWN || r.screens < 2 ? [] : [item('pc', `Show screen ${(r.n + 1) % r.screens + 1}`, 'Until a window opens on another one', () => goScreen((r.n + 1) % r.screens))]), OWN ? null : item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })].filter(Boolean));
+  const box = el('div' + (OWN ? '.own' : ''), { id: 'remote', role: 'dialog', 'aria-label': OWN ? 'This computer' : 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('div.who', {}, el('b', {}, OWN ? 'This computer' : S.link.name || 'Your computer'), OWN ? null : state), erase, iconBtn('more', 'Options', more)),
+    view, thread, keysBox, el('form.task', { onsubmit: e => { e.preventDefault(); if (r.task) return r.task.abort(); const t = goal.value.trim(); if (t) start(t); } }, goal, el('div.tools', {}, OWN ? null : keyBtn, pill, el('span.gap'), run)));
+  document.body.append(box); document.body.classList.add('remote-open'); r.box = box; same(); draw();
   /* The picture: one finger taps, drags to move or scroll, and holds for the right button. Two fingers zoom. */
   const fit = () => { const w = view.clientWidth, h = view.clientHeight, k = Math.min(w / r.w, h / r.h); return { w, h, iw: r.w * k * r.zoom, ih: r.h * k * r.zoom }; };
   const place = () => { if (!r.w) return; const f = fit(), mx = Math.max(0, (f.iw - f.w) / 2), my = Math.max(0, (f.ih - f.h) / 2); r.x = Math.max(-mx, Math.min(mx, r.x)); r.y = Math.max(-my, Math.min(my, r.y)); Object.assign(img.style, { width: f.iw + 'px', height: f.ih + 'px', transform: `translate(${(f.w - f.iw) / 2 + r.x}px,${(f.h - f.ih) / 2 + r.y}px)` }); tipTo(0); };
@@ -1507,74 +1555,54 @@ async function remote() {
     if (w[0] === 'click') { tip.classList.remove('press'); void tip.offsetWidth; tip.classList.add('press'); }
     if (w[0] === 'drag') { r.at = [+w[4], +w[5]]; tipTo(300); }
   };
-  if (pad) {
-    const f = new Map(); let g = null, hold = 0, sending = false, next = false;
-    const send = async () => { if (sending) { next = true; return; } sending = true; do { next = false; await pcCall('act', { a: `move ${r.n} ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)}` }).catch(() => {}); } while (next && R === r); sending = false; r.soon = 1; r.wake?.(); };
-    const press = b => { r.mine = true; r.at ||= [.5, .5]; tip.classList.remove('press'); void tip.offsetWidth; tip.classList.add('press'); act(`click SCREEN ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)} ${b} 1`); };
-    pad.onpointerdown = e => {
-      if (!r.w) return; pad.setPointerCapture(e.pointerId); f.set(e.pointerId, [e.clientX, e.clientY]); clearTimeout(hold); pad.classList.add('used'); r.mine = true; tipOn('');
-      if (f.size === 1) { g = { d: 0, roll: 0, most: 1 }; hold = setTimeout(() => { if (g && g.d < 9 && f.size === 1) { g.held = true; navigator.vibrate?.(15); press('right'); } }, 520); } else if (g) g.most = 2;
-    };
-    pad.onpointermove = e => {
-      const was = f.get(e.pointerId); if (!was || !g) return; const dx = e.clientX - was[0], dy = e.clientY - was[1]; f.set(e.pointerId, [e.clientX, e.clientY]); g.d += Math.hypot(dx, dy); if (g.d < 9 || g.held) return; clearTimeout(hold);
-      if (g.most > 1) { g.roll += dy / f.size; const n = Math.trunc(-g.roll / 22); if (n) { g.roll += n * 22; act(`scroll SCREEN ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)} ${n}`); } return; }
-      // Slow is exact, fast goes far.
-      const k = (1 + Math.min(2.5, Math.hypot(dx, dy) / 9)) / Math.max(1, view.clientWidth), c = v => Math.max(0, Math.min(1, v)); r.at = [c(r.at[0] + dx * k), c(r.at[1] + dy * k * r.w / r.h)];
-      if (r.zoom > 1.02) { const z = fit(); r.x = (.5 - r.at[0]) * z.iw; r.y = (.5 - r.at[1]) * z.ih; place(); } tipTo(0); send();
-    };
-    const lift = e => { if (!f.delete(e.pointerId) || f.size) return; clearTimeout(hold); const x = g; g = null; if (x && !x.held && x.d < 9 && e.type === 'pointerup') press(x.most > 1 ? 'right' : 'left'); };
-    pad.onpointerup = lift; pad.onpointercancel = lift;
-  }
-  const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; view.style.setProperty('--shape', s.w / s.h); place(); } } r.tag = s.tag; };
+  const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; view.style.setProperty('--shape', s.w / s.h); place(); } } r.tag = s.tag; if (s.n >= 0 && s.on !== undefined) { r.base = s.on; if (s.n !== r.n) { r.n = s.n; r.zoom = 1; r.x = r.y = 0; r.at = null; place(); } } };
 
-  /** One picture, to show which screen the AI works on. */
-  const peek = async () => { try { show(await pcCall('screen', { n: r.n, w: 1280, q: .6, bare: 1 })); } catch (e) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', peek, '.main'))); } };
   async function start(task) {
     if (OWN && !S.pcOwn) { if (!await new Promise(ok => islandLocal('Let the AI use this computer?', 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', 'pc', () => ok(true), false, () => ok(false), 60))) return; S.pcOwn = true; saveS(); }
     const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), c = classify(task, { images: 1 }), q = rank(list, c, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === S.model); if (mine) q.unshift(mine);
     if (!q.length) return say('This needs an AI that can see pictures. Sign in to Claude or ChatGPT, or add a Gemini key.', '.bad');
     if (await checkOffline()) return say('This needs the internet. The local AI cannot see the screen.', '.bad'); if (r.task) return;
+    const said = pcLog.slice(-6).map(m => m.role === 'user' ? `User: ${m.text}` : m.end ? `You: ${m.end}` : '').filter(Boolean).join('\n').slice(-1500);
     const stop = r.task = new AbortController(); let at = 0, open = null; look(true); goal.value = ''; goal.style.height = 'auto'; goal.blur(); say(task, '.goal'); A?.hold?.(true); let last = '';
     /** One step of thinking. Another AI goes on when one is at its limit. */
-    const think = async (text, pic, news, more = []) => {
+    const think = async (text, pic, news) => {
       for (;;) {
-        const e = q[at]; if (!e) throw new Error('No AI could go on with this.'); if (last !== e.name) say(`${last = e.name} is on it`, '.quiet'); if (R === r) tipOn(e.name);
+        const e = q[at]; if (!e) throw new Error('No AI could go on with this.'); if (last !== e.name) { last = e.name; const m = pcLog.at(-1); m.by = e.name; m.family = e.family; draw(); } if (R === r && !OWN) tipOn(e.name);
         const setup = setupOf(e, null) + '/pc', next = crypto.randomUUID(), fresh = !open || open.setup !== setup || open.size > 45000, live = stays(e) ? { next, prev: fresh ? '' : open.next, delta: fresh ? '' : news } : undefined;
-        try { const a = await ask(e, { system: PC_RULES + (OWN ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: [pic, ...more].map(x => 'data:image/jpeg;base64,' + x) }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
+        try { const a = await ask(e, { system: PC_RULES + (OWN ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
         catch (x) { if (x.name === 'AbortError') throw x; open = null; if (x.kind === 'limit') resting[e.kind === 'cli' ? e.provider : e.id] = Date.now() + 6e5; say(`${e.name} ${x.kind === 'limit' ? 'is at its limit' : 'could not go on'}`, '.quiet'); do at++; while (q[at] && x.kind === 'limit' && q[at].provider === e.provider && q[at].link === e.link); }
       }
     };
     const yes = t => new Promise((ok, no) => { stop.signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')), { once: true }); if (OWN) Host.tell('Trine needs a yes or no', t); else if (document.hidden) A?.tell?.('Your computer needs a yes or no', t); islandLocal('Should the AI do this?', t, 'pc', () => ok(true), false, () => ok(false), 120); });
     const call = (op, o) => pcCall(op, o, stop.signal);
     try {
-      const end = await pcTask(task, {
-        look: async () => { const n = r.n, s = await call('screen', { n, w: 1280, q: .72, bare: 1, all: r.screens > 1 ? 1 : 0 }); if (R === r && n === r.n) show(s); return { ...s, n, all: s.all?.map(fromB64) }; }, think,
+      const end = await pcTask(said ? `${task}\n\nEarlier in this chat, only to understand the task:\n${said}` : task, {
+        look: async () => { const s = await call('screen', { n: r.n, base: r.base, auto: 1, w: 1280, q: .72, bare: 1, all: r.screens > 1 ? 1 : 0 }); s.n ??= r.n; if (R === r) show(s); return { ...s, all: s.all?.map(fromB64) }; }, think,
         peek: async () => (await call('screen', { n: r.n, w: 0, bare: 1, all: 1 })).all?.map(fromB64),
-        rest: async n => { const l = []; for (let i = 0; i < Math.min(4, r.screens); i++) if (i !== n) l.push({ n: i, img: (await call('screen', { n: i, w: 1024, q: .6, bare: 1 })).img }); return l; },
         // The mouse goes along, because new windows open where it is.
-        screen: async n => { if (n !== r.n) say(`Looks at screen ${n + 1}`, '.quiet'); goScreen(n); r.at = [.5, .5]; await call('act', { a: `move ${n} 0.5 0.5` }).catch(e => { if (e.name === 'AbortError') throw e; }); if (R === r) { tipOn(last); tipTo(0); } }, say: t => say(t),
+        screen: async n => { goScreen(n); r.at = [.5, .5]; await call('act', { a: `move ${n} 0.5 0.5` }).catch(e => { if (e.name === 'AbortError') throw e; }); if (R === r && !OWN) { tipOn(last); tipTo(0); } }, say: t => say(t),
         act: async a => { if (S.pcAsk && !await yes(plain(a))) throw new Error('The user said no to this step.'); await follow(a, call); await call('act', { a: a.replace('SCREEN', r.n) }); r.soon = 1; r.wake?.(); },
         open: async url => { if (!await yes(`Open ${url}`)) throw new Error('The user said no.'); await call('open', { url }); },
         files: async path => { const l = (await call('list', { path })).list.sort((a, b) => b.at - a.at); return l.slice(0, 80).map(f => `${f.name}${f.dir ? '/' : `, ${Math.ceil(f.size / 1000)} KB`}, ${new Date(f.at).toLocaleString('sv').slice(0, 16)}`).join('\n') || 'Nothing.'; },
         send: async path => { if (OWN) throw new Error('The file is already on this computer.'); await fromPc(path, stop.signal); say(`Sent ${path.split('/').pop()} to this phone`, '.good'); }, ask: yes,
       }, { signal: stop.signal });
       say(end || 'Done.', '.end'); if (OWN) Host.tell('Trine is done', end); if (document.hidden) A?.tell?.('Your computer is done', end);
-    } catch (e) { say(e.name === 'AbortError' ? 'Stopped' : e.message, e.name === 'AbortError' ? '.quiet' : '.bad'); if (document.hidden && e.name !== 'AbortError') A?.tell?.('The task on your computer stopped', e.message); }
-    islandNo(); r.task = null; tip.hidden = !r.mine; tip.lastChild.textContent = ''; A?.hold?.(false); look(false);
+    } catch (e) { say(e.name === 'AbortError' ? 'Stopped.' : e.message, e.name === 'AbortError' ? '.end' : '.bad'); if (document.hidden && e.name !== 'AbortError') A?.tell?.('The task on your computer stopped', e.message); }
+    islandNo(); r.task = null; tip.hidden = true; A?.hold?.(false); look(false);
   }
   r.start = start;
   if (OWN) {
     r.end = (e => () => { e(); if (!S.link.control) Host.pc('off').catch(() => {}); else controlServe(); })(r.end);
-    try { r.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; drawTabs(); } catch (e) { return view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message))); }
-    say('Tell the AI what to do. It moves your mouse and types, and asks before it sends, buys, deletes or installs something. Press Stop here to end it.', '.quiet'); goal.focus(); return peek();
+    try { r.screens = S.link.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; } catch (e) { return toast(e.message); }
+    return goal.focus();
   }
   const lost = e => { status.pc = { bad: true, text: e.message }; };
-  try { r.screens = (await pcCall('on').catch(() => pcCall('on'))).screens || 1; r.n %= r.screens; drawTabs(); state.textContent = 'Connected'; if (status.pc?.bad) delete status.pc; } catch (e) { if (R !== r) return; lost(e); state.textContent = 'Not connected'; view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
+  try { r.screens = (await pcCall('on').catch(() => pcCall('on'))).screens || 1; r.n %= r.screens; state.textContent = 'Connected'; if (status.pc?.bad) delete status.pc; } catch (e) { if (R !== r) return; lost(e); state.textContent = 'Not connected'; view.replaceChildren(el('div.empty', {}, el('p', {}, e.message), el('div.row-btns', {}, btn('Try again', () => { closeRemote(); remote(); }, '.main'), btn('Connect again', () => { closeRemote(); settings('computer'); })))); return; }
   takeFiles(); A?.awake?.(true); let touched = Date.now(); box.addEventListener('pointerdown', () => { touched = Date.now(); A?.awake?.(true); }, { passive: true }); const back = el('div.lost', {}, el('span.spin', { 'aria-hidden': 'true' }), 'Connecting again');
   /* New pictures as fast as they come while something happens, and one a second when the screen rests. */
   let quiet = 0;
   while (R === r) {
-    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task || r.mine ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; if (r.fail) { back.remove(); state.textContent = 'Connected'; delete status.pc; } r.fail = 0; if (!r.task && Date.now() - touched > 3e5) A?.awake?.(false); } catch (e) { if (R !== r) break; r.tag = ''; if (++r.fail > 1) { lost(e); state.textContent = r.fail > 6 ? e.message : 'Connecting again'; if (!back.isConnected) view.append(back); } quiet = Math.min(8, 3 + r.fail); }
+    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, base: r.base, auto: 1, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; if (r.fail) { back.remove(); state.textContent = 'Connected'; delete status.pc; } r.fail = 0; if (!r.task && Date.now() - touched > 3e5) A?.awake?.(false); } catch (e) { if (R !== r) break; r.tag = ''; if (++r.fail > 1) { lost(e); state.textContent = r.fail > 6 ? e.message : 'Connecting again'; if (!back.isConnected) view.append(back); } quiet = Math.min(8, 3 + r.fail); }
     await new Promise(k => { const t = setTimeout(k, document.hidden ? 1500 : low() ? 1500 : quiet > 6 ? 1000 : quiet > 2 ? 350 : r.task ? 160 : 60); r.wake = () => { clearTimeout(t); k(); }; });
   }
 }

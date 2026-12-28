@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.6 (28 December 2026)
+- Connecting to the computer is sturdier. The computer now also looks for the phone by itself, replaces connections that died, and copes with clocks that differ. When it still fails, the phone says exactly why, and the computer shows when it last saw the phone
+- The computer tab works like the main chat: your messages, the answer, and the steps folded away. The chat stays until you erase it, and the AI understands follow-ups
+- One screen, chosen automatically: the one where the last window opened. The touchpad and the screen buttons are gone
+- Simpler settings on the phone: 7 pages instead of 15
+- A page of its own for updates, the last one, on phones and computers
+- Trine looks for a new version every time it opens and shows it at the top of the screen
+- The AI on your computer writes in the language of your task
+
 ## 4.5 (27 December 2026)
 - Several monitors: the AI knows every screen, sees when something opens on another one, and goes there. It works on Hyprland and Sway, on X11 and on Windows
 - The AI waits for programs that take a while to open, and no longer says that something is done without having seen it

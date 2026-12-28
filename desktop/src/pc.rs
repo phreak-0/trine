@@ -169,6 +169,42 @@ pub fn act(screen: usize, a: &Act) -> Res<()> {
     if wayland() { Way::open()?.act(screen, a) } else { X::open()?.on(screen).act(a) }
 }
 
+/// The screen that has the focus, where a new window opens. Not every desktop tells.
+pub fn active() -> Option<usize> {
+    if !wayland() {
+        return X::open().ok()?.active();
+    }
+    let at = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hypr").join(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?).join(".socket.sock");
+    let mut s = UnixStream::connect(at).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    s.write_all(b"/monitors").ok()?;
+    let mut t = String::new();
+    s.read_to_string(&mut t).ok()?;
+    let name = focused(&t)?;
+    let mut w = Way::open().ok()?;
+    let list = w.outputs.clone();
+    let mut ids = Vec::new();
+    for o in list {
+        let version = w.globals.iter().find(|g| g.0 == o)?.2;
+        ids.push(w.bind_name(o, "wl_output", version.min(4)).ok()?);
+    }
+    let e = w.sync().ok()?.into_iter().find(|e| e.code == 4 && ids.contains(&e.object) && e.text(0) == name)?;
+    ids.iter().position(|i| *i == e.object)
+}
+
+/// "Monitor DP-1 (ID 0):" and, further down, "focused: yes".
+fn focused(t: &str) -> Option<&str> {
+    let mut name = None;
+    for l in t.lines() {
+        if let Some(r) = l.strip_prefix("Monitor ") {
+            name = r.split(' ').next();
+        } else if l.trim() == "focused: yes" {
+            return name;
+        }
+    }
+    None
+}
+
 fn wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
@@ -752,6 +788,39 @@ impl X {
         }
     }
 
+    /// By the window with the focus, or else by the mouse.
+    fn active(&self) -> Option<usize> {
+        if self.screens.len() < 2 {
+            return Some(0);
+        }
+        // SAFETY: as in open(); every pointer is to a local value.
+        unsafe {
+            let x = dlopen(c"libX11.so.6".as_ptr(), 2);
+            macro_rules! f {
+                ($lib:expr, $name:literal) => {{
+                    let p = dlsym($lib, $name.as_ptr());
+                    if p.is_null() {
+                        return None;
+                    }
+                    std::mem::transmute(p)
+                }};
+            }
+            let focus: unsafe extern "C" fn(Dpy, *mut c_ulong, *mut c_int) -> c_int = f!(x, c"XGetInputFocus");
+            let place: unsafe extern "C" fn(Dpy, c_ulong, c_ulong, c_int, c_int, *mut c_int, *mut c_int, *mut c_ulong) -> c_int = f!(x, c"XTranslateCoordinates");
+            let shape: unsafe extern "C" fn(Dpy, c_ulong, *mut c_ulong, *mut c_int, *mut c_int, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_int = f!(x, c"XGetGeometry");
+            let mouse: unsafe extern "C" fn(Dpy, c_ulong, *mut c_ulong, *mut c_ulong, *mut c_int, *mut c_int, *mut c_int, *mut c_int, *mut c_uint) -> c_int = f!(x, c"XQueryPointer");
+            let (mut w, mut n, mut a, mut b, mut p, mut q) = (0, 0, 0, 0, 0, 0);
+            let (mut r, mut c, mut u, mut v, mut k, mut m) = (0, 0, 0, 0, 0, 0);
+            focus(self.d, &mut w, &mut n);
+            // A window of one dot only catches the keys for its program.
+            let real = w > 1 && w != self.root && shape(self.d, w, &mut r, &mut p, &mut q, &mut u, &mut v, &mut k, &mut m) != 0 && u > 50 && v > 50;
+            if !real || place(self.d, w, self.root, u as c_int / 2, v as c_int / 2, &mut a, &mut b, &mut c) == 0 {
+                mouse(self.d, self.root, &mut r, &mut c, &mut a, &mut b, &mut p, &mut q, &mut k);
+            }
+            self.screens.iter().position(|s| a >= s[0] && a < s[0] + s[2] && b >= s[1] && b < s[1] + s[3])
+        }
+    }
+
     fn on(mut self, screen: usize) -> X {
         self.now = *self.screens.get(screen).unwrap_or(&self.screens[0]);
         self
@@ -1007,6 +1076,13 @@ pub fn skill(home: &Path, name: &str) -> Res<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_screen_with_the_focus() {
+        let t = "Monitor DP-1 (ID 0):\n\t2560x1440@143.9 at 0x0\n\tfocused: no\n\nMonitor HDMI-A-1 (ID 1):\n\t1920x1080 at 2560x0\n\tactive workspace: 2 (2)\n\tfocused: yes\n";
+        assert_eq!(focused(t), Some("HDMI-A-1"));
+        assert_eq!(focused("unknown request"), None);
+    }
 
     #[test]
     fn actions() {
