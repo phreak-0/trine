@@ -453,19 +453,97 @@ func withoutKey() []string {
 	return out
 }
 
+// claudeArgs: "fast" is the small model, "swift" the large one with little thinking.
+func claudeArgs(tier string) []string {
+	model, effort := "opus", "medium"
+	if tier == "fast" {
+		model = "haiku"
+	}
+	if tier == "fast" || tier == "swift" {
+		effort = "low"
+	}
+	return []string{"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
+		"--no-session-persistence", "--strict-mcp-config", "--tools", "", "--thinking-display", "summarized", "--model", model,
+		"--effort", effort, "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."}
+}
+
+// spareTool is a started Claude that waits for its question, so that the next step does not wait for the start.
+type spareTool struct {
+	tier string
+	c    *exec.Cmd
+	in   io.WriteCloser
+	out  io.Reader
+	errs bytes.Buffer
+	end  *time.Timer
+}
+
+var (
+	spareLock sync.Mutex
+	spare     *spareTool
+)
+
+func dropSpare(s *spareTool) {
+	s.end.Stop()
+	kill(s.c)
+	go s.c.Wait()
+}
+
+// takeSpare gives the waiting one, when it is of the right kind.
+func takeSpare(tier string) *spareTool {
+	spareLock.Lock()
+	defer spareLock.Unlock()
+	s := spare
+	spare = nil
+	if s == nil {
+		return nil
+	}
+	if s.tier != tier || !s.end.Stop() {
+		dropSpare(s)
+		return nil
+	}
+	return s
+}
+
+// keepSpare starts one that waits for up to a minute.
+func keepSpare(program, tier string) {
+	spareLock.Lock()
+	defer spareLock.Unlock()
+	if spare != nil {
+		if spare.tier == tier && spare.end.Reset(time.Minute) {
+			return
+		}
+		dropSpare(spare)
+		spare = nil
+	}
+	s := &spareTool{tier: tier, c: exec.Command(program, append(claudeArgs(tier), "--input-format", "stream-json")...)}
+	s.c.Dir, s.c.Env, s.c.Stderr, s.c.WaitDelay = filepath.Join(dir, "tmp", "cli"), withoutKey(), &s.errs, 2*time.Second
+	hide(s.c)
+	var err error
+	if s.in, err = s.c.StdinPipe(); err != nil {
+		return
+	}
+	if s.out, err = s.c.StdoutPipe(); err != nil || s.c.Start() != nil {
+		return
+	}
+	s.end = time.AfterFunc(time.Minute, func() {
+		spareLock.Lock()
+		defer spareLock.Unlock()
+		if spare == s {
+			spare = nil
+			dropSpare(s)
+		}
+	})
+	spare = s
+}
+
 // relayCLI runs an official tool that the user installed and signed in to.
 func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
-	name, program := r.Header.Get("X-Cli"), ""
+	name, program, tier := r.Header.Get("X-Cli"), "", r.Header.Get("X-Tier")
+	ready := name == "claude" && r.Header.Get("X-Input") == "json"
 	args, input := []string{}, prompt
 	switch name {
 	case "claude":
-		model, effort := "opus", "medium"
-		if r.Header.Get("X-Tier") == "fast" {
-			model, effort = "haiku", "low"
-		}
-		args = []string{"-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-			"--no-session-persistence", "--strict-mcp-config", "--tools", "", "--thinking-display", "summarized", "--model", model,
-			"--effort", effort, "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."}
+		args = claudeArgs(tier)
 		if r.Header.Get("X-Input") == "json" {
 			args = append(args, "--input-format", "stream-json")
 		}
@@ -485,8 +563,30 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		text(w, 404, name+" is not installed")
 		return
 	}
+	if ready && r.Header.Get("X-Warm") != "" {
+		keepSpare(program, tier)
+		text(w, 200, "")
+		return
+	}
 	ctx, done := job(r)
 	defer done()
+	if ready {
+		s := takeSpare(tier)
+		if r.Header.Get("X-Next") != "" {
+			// The one that answers now comes first.
+			time.AfterFunc(250*time.Millisecond, func() { keepSpare(program, tier) })
+		}
+		if s != nil {
+			stop := context.AfterFunc(ctx, func() { kill(s.c) })
+			defer stop()
+			go func() {
+				io.WriteString(s.in, input)
+				s.in.Close()
+			}()
+			relayOutput(w, s.c, s.out, &s.errs)
+			return
+		}
+	}
 	c := exec.CommandContext(ctx, program, args...)
 	c.Dir, c.Env, c.Stdin = filepath.Join(dir, "tmp", "cli"), withoutKey(), strings.NewReader(input)
 	c.Cancel = func() error { kill(c); return nil }
@@ -502,6 +602,10 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		text(w, 502, "Could not start the helper program: "+err.Error())
 		return
 	}
+	relayOutput(w, c, out, &errs)
+}
+
+func relayOutput(w http.ResponseWriter, c *exec.Cmd, out io.Reader, errs *bytes.Buffer) {
 	first := make([]byte, 16<<10)
 	n, err := io.ReadAtLeast(out, first, 1)
 	if n == 0 {

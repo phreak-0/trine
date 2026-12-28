@@ -71,7 +71,7 @@ final class Wire implements Reach {
     /** Is the helper still there? Not on the main thread. */
     boolean check() {
         try {
-            up = kept.getInt("port", 0) > 0 && Integer.parseInt(text("hello")) >= 1;
+            up = kept.getInt("port", 0) > 0 && Integer.parseInt(text("hello")) >= Shell.VERSION;
         } catch (IOException | RuntimeException e) {
             up = false;
         }
@@ -293,8 +293,8 @@ final class Wire implements Reach {
 
     @Override public void done(String text) { bar.done(text); }
 
-    @Override public String shot(int most, int quality) throws IOException {
-        byte[] b = ask("shot");
+    @Override public String shot(int most, int quality, int calm) throws IOException {
+        byte[] b = ask(calm > 0 ? "shot " + calm : "shot");
         if (b.length < 20) throw new IOException("The screen could not be read. Is the phone locked?");
         ByteBuffer n = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
         int w = n.getInt(0), h = n.getInt(4), format = n.getInt(8), size = w * h * 4;
@@ -326,11 +326,11 @@ final class Wire implements Reach {
         if (w[0].equals("click")) {
             boolean held = w.length > 4 && w[4].equals("right");
             int times = w.length > 5 ? Math.max(1, Math.min(3, Integer.parseInt(w[5]))) : 1;
-            for (int i = 0; i < times; i++) ask(held ? "swipe " + x + " " + y + " " + x + " " + y + " 750" : "tap " + x + " " + y);
-        } else if (w[0].equals("drag")) ask("swipe " + x + " " + y + " " + Reach.Rules.place(w[4], s.x) + " " + Reach.Rules.place(w[5], s.y) + " 380");
+            for (int i = 0; i < times; i++) ask(held ? "swipe " + x + " " + y + " " + x + " " + y + " 600" : "tap " + x + " " + y);
+        } else if (w[0].equals("drag")) ask("swipe " + x + " " + y + " " + Reach.Rules.place(w[4], s.x) + " " + Reach.Rules.place(w[5], s.y) + " 280");
         else if (w[0].equals("scroll")) {
             int[] r = Reach.Rules.roll(y, Integer.parseInt(w[4]), s.y);
-            ask("swipe " + x + " " + r[0] + " " + x + " " + r[1] + " 320");
+            ask("swipe " + x + " " + r[0] + " " + x + " " + r[1] + " 220");
         } else throw new IOException("This action is not known.");
     }
 
@@ -349,7 +349,7 @@ final class Wire implements Reach {
             else if (!part[i].isEmpty()) {
                 // Android's own command knows only plain letters. Everything else goes through the clipboard.
                 ((ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Trine", part[i]));
-                Helpers.pause(120);
+                Helpers.pause(60);
                 ask("key 279");
             }
             if (i + 1 < part.length) ask("key 66");
@@ -369,7 +369,7 @@ final class Wire implements Reach {
 
     @Override public String open(String name) throws IOException {
         String[] a = Reach.Rules.find(app, name);
-        ask("start " + a[0]);
+        ask("start " + a[0] + "/" + a[2]);
         return a[1];
     }
 }

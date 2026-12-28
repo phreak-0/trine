@@ -12,8 +12,8 @@ interface Reach {
     String OWN = "This is Trine itself. Press home or open an app first.", ASKS = "Android asks the user something here. Only the user can answer it.",
             BAR = "Trine's own bar is there. Scroll the page a little, or go another way.";
 
-    /** "width height base64" of a JPEG that is at most so wide. */
-    String shot(int most, int quality) throws IOException;
+    /** "width height base64" of a JPEG that is at most so wide. With calm, once the screen rests, or after so many milliseconds without a change. */
+    String shot(int most, int quality, int calm) throws IOException;
 
     /** The same lines as for a computer: "click 0 x y left 1", "drag 0 x y x y", "scroll 0 x y n", "key 0 back", "type 0" and the text below. */
     void act(String line, boolean ai) throws IOException;
@@ -43,16 +43,21 @@ interface Reach {
             return new int[]{Math.round(from), Math.round(to)};
         }
 
+        private static String plain(String s) { return java.text.Normalizer.normalize(s.trim().toLowerCase(Locale.ROOT), java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", ""); }
+
         /** The package and the name of an app, by the name under its icon. */
         static String[] find(Context c, String name) throws IOException {
             PackageManager m = c.getPackageManager();
-            String want = name.trim().toLowerCase(Locale.ROOT);
+            // A "=" in front wants the exact name, or its beginning.
+            boolean exact = name.startsWith("=");
+            if (exact) name = name.substring(1);
+            String want = plain(name);
             String[] best = null;
             int rank = 9;
             for (ResolveInfo r : m.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
-                String t = String.valueOf(r.loadLabel(m)), k = t.toLowerCase(Locale.ROOT);
+                String t = String.valueOf(r.loadLabel(m)), k = plain(t);
                 int now = k.equals(want) ? 0 : k.startsWith(want) ? 1 : k.contains(want) || want.contains(k) && k.length() > 2 ? 2 : 9;
-                if (now < rank) { rank = now; best = new String[]{r.activityInfo.packageName, t}; }
+                if (now < rank && !(exact && now > 1)) { rank = now; best = new String[]{r.activityInfo.packageName, t, r.activityInfo.name}; }
             }
             if (best == null || want.isEmpty()) throw new IOException("There is no app called “" + name + "” on this phone.");
             return best;

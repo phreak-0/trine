@@ -122,3 +122,9 @@ $n.ShowBalloonTip(6000, $env:TRINE_TITLE, $env:TRINE_TEXT + ' ', 'None'); Start-
 		go c.Wait()
 	}
 }
+
+const menuSuffix = ".lnk"
+
+func menuDirs() []string {
+	return []string{filepath.Join(os.Getenv("APPDATA"), `Microsoft\Windows\Start Menu\Programs`), filepath.Join(os.Getenv("ProgramData"), `Microsoft\Windows\Start Menu\Programs`)}
+}

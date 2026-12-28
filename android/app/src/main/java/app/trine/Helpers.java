@@ -441,7 +441,7 @@ final class Helpers {
         a.add(name);
         if (name.equals("claude")) {
             a.addAll(Arrays.asList("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--no-session-persistence",
-                    "--strict-mcp-config", "--thinking-display", "summarized", "--model", tier.equals("fast") ? "haiku" : "opus", "--effort", tier.equals("fast") ? "low" : "medium"));
+                    "--strict-mcp-config", "--thinking-display", "summarized", "--model", tier.equals("fast") ? "haiku" : "opus", "--effort", tier.equals("fast") || tier.equals("swift") ? "low" : "medium"));
             if (access == null) a.addAll(Arrays.asList("--tools", "", "--system-prompt", ROLE));
             else {
                 boolean asks = access.commands && !access.ask.equals("free");
@@ -574,7 +574,7 @@ final class Helpers {
                 }
                 input.put(new JSONObject().put("type", "text").put("text", known ? q.delta : q.full));
                 s.write(new JSONObject().put("id", ++s.number).put("method", "turn/start").put("params", new JSONObject().put("threadId", s.thread).put("input", input)
-                        .put("effort", q.tier.equals("fast") ? "low" : "medium").put("summary", "auto")).toString());
+                        .put("effort", q.tier.equals("fast") || q.tier.equals("swift") ? "low" : "medium").put("summary", "auto")).toString());
             } else s.write(known ? q.delta : q.full);
             s.used = true;
             s.key = "";

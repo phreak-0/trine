@@ -41,3 +41,7 @@ func memoryMB() uint64              { return 16000 }
 func freeSpace(string) int64        { return 1 << 40 }
 
 func tell(title, more string) {}
+
+const menuSuffix = ".lnk"
+
+func menuDirs() []string { return []string{os.Getenv("TRINE_MENU")} }

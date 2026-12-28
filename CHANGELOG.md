@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.1 (28 December 2026)
+- Using the phone and the computer is much faster. Trine no longer waits a fixed time after each step: it goes on as soon as the screen rests
+- "Open Spotify on my PC" happens at once, without an AI. Longer tasks open their first app the same way
+- With Auto, a fast model takes the small steps. A strong one takes over when it gets stuck
+- On computers, the next Claude is already started while the last one answers
+- On phones, taps, swipes and keys go straight to Android instead of starting a program each time
+
 ## 5.0 (28 December 2026)
 - The small button goes away at once after Stop, and by itself after a result
 - It keeps its place and size when the phone is turned or unfolded

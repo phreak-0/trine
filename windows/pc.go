@@ -274,6 +274,40 @@ func writeFile(id, name string, b []byte, first, last bool) (string, error) {
 	return "", errors.New("The file could not be saved in Downloads.")
 }
 
+// openProgram opens a program from the start menu by its name. A "=" in front wants the exact name, or its beginning.
+func openProgram(name string) (string, error) {
+	exact := strings.HasPrefix(name, "=")
+	want := strings.ToLower(strings.TrimSpace(strings.TrimLeft(name, "=")))
+	best, path, title := 0, "", ""
+	for _, d := range menuDirs() {
+		filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
+			ext := strings.ToLower(filepath.Ext(p))
+			if err != nil || e.IsDir() || ext != menuSuffix {
+				return nil
+			}
+			t := strings.TrimSuffix(e.Name(), filepath.Ext(p))
+			low, score := strings.ToLower(t), 0
+			switch {
+			case strings.HasPrefix(low, "uninstall"):
+			case low == want:
+				score = 3
+			case strings.HasPrefix(low, want):
+				score = 2
+			case strings.Contains(low, want) && !exact:
+				score = 1
+			}
+			if score > best {
+				best, path, title = score, p, t
+			}
+			return nil
+		})
+	}
+	if want == "" || best == 0 {
+		return "", fmt.Errorf("No installed app is called “%s”.", strings.TrimLeft(name, "="))
+	}
+	return title, openDefault(path)
+}
+
 func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte) {
 	if what != "on" && what != "off" && !control.Load() {
 		text(w, 403, "Control of this computer is off.")
@@ -296,6 +330,10 @@ func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte)
 		out, err = screenshot(i, more == "bare")
 	case "where":
 		out = []byte(strconv.Itoa(activeScreen()))
+	case "app":
+		var s string
+		s, err = openProgram(string(body))
+		out = []byte(s)
 	case "act":
 		var a action
 		if a, err = parseAction(string(body)); err == nil {

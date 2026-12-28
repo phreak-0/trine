@@ -6,10 +6,11 @@ cat > $w/bin/any <<'X'
 #!/bin/bash
 n=$(basename $0); { echo -n "$n"; for x; do echo -n " [$x]"; done; echo; } >> $LOG
 case "$n $*" in
-  screencap*) python3 -c "import sys,struct;sys.stdout.buffer.write(struct.pack('<4i',2,3,1,0)+bytes(24))";;
+  screencap*) [ -e $LOG.moving ] && { k=$(($(cat $LOG.n 2>/dev/null || echo 0) + 1)); echo $k > $LOG.n; python3 -c "import sys,struct;sys.stdout.buffer.write(struct.pack('<4i',36,64,1,0)+bytes([min(6,$k)*20])*9216)"; exit; }; python3 -c "import sys,struct;sys.stdout.buffer.write(struct.pack('<4i',2,3,1,0)+bytes(24))";;
   "input tap 99 99") echo "java.lang.SecurityException: Injecting input events requires the caller to have the INJECT_EVENTS permission.";;
   "dumpsys activity activities") echo "  topResumedActivity=ActivityRecord{1a2b u0 com.example.shop/.Main t12}";;
   "dumpsys input_method") echo "    inputType=0x81 imeOptions=0x6";;
+  "cmd activity start"*) echo "Starting: Intent";;
   monkey*) echo "Events injected: 1";;
 esac
 X

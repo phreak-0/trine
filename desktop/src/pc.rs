@@ -10,6 +10,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::ptr::null_mut;
 use std::thread::sleep;
 use std::time::{Duration, UNIX_EPOCH};
@@ -219,6 +220,44 @@ fn glide(ms: u64) -> impl Iterator<Item = f64> {
 
 fn pause(ms: u64) {
     sleep(Duration::from_millis(ms));
+}
+
+/// Opens an installed app by the name it has in the menu.
+/// A "=" in front wants the exact name, or its beginning.
+#[allow(dead_code)] // Claude Mouse has its own
+pub fn open_app(home: &Path, name: &str) -> Result<String, String> {
+    let (exact, name) = (name.starts_with('='), name.trim_start_matches('=').trim());
+    let want = name.to_lowercase();
+    let mut dirs = vec![home.join(".local/share")];
+    dirs.extend(std::env::var("XDG_DATA_DIRS").unwrap_or_default().split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
+    dirs.extend(["/usr/local/share", "/usr/share", "/var/lib/flatpak/exports/share"].map(PathBuf::from));
+    dirs.push(home.join(".local/share/flatpak/exports/share"));
+    let mut best: Option<(u8, PathBuf, String)> = None;
+    for e in dirs.iter().filter_map(|d| fs::read_dir(d.join("applications")).ok()).flatten().flatten() {
+        let p = e.path();
+        if p.extension().is_none_or(|x| x != "desktop") {
+            continue;
+        }
+        let t = fs::read_to_string(&p).unwrap_or_default();
+        let part = t.split("\n[").next().unwrap_or("");
+        let get = |k: &str| part.lines().find_map(|l| l.strip_prefix(k)).unwrap_or("").trim().to_string();
+        let (title, id) = (get("Name="), p.file_stem().unwrap_or_default().to_string_lossy().to_lowercase());
+        if title.is_empty() || get("NoDisplay=") == "true" || get("Hidden=") == "true" {
+            continue;
+        }
+        let low = title.to_lowercase();
+        let score = if low == want { 3 } else if id == want || low.starts_with(&want) { 2 } else if low.contains(&want) && !exact { 1 } else { 0 };
+        if score > best.as_ref().map_or(0, |b| b.0) {
+            best = Some((score, p, title));
+        }
+    }
+    let Some((_, path, title)) = best.filter(|_| !want.is_empty()) else { return Err(format!("No installed app is called “{name}”.")) };
+    let id = path.file_name().unwrap().to_string_lossy().to_string();
+    let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+    if quiet(Command::new("gio").arg("launch").arg(&path)) || quiet(Command::new("gtk-launch").arg(&id)) {
+        return Ok(title);
+    }
+    Err(format!("{title} could not be opened from here."))
 }
 
 // ---------------------------------------------------------------- Wayland

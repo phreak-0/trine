@@ -1099,7 +1099,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 5.0, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 5.1, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1390,7 +1390,7 @@ public class MainActivity extends Activity {
                     if (h == null) throw new IOException("Turn this on first, under Settings, This phone.");
                     if (what.equals("shot")) {
                         String[] w = text.split(" ");
-                        back = h.shot(Math.max(240, Math.min(1440, Integer.parseInt(w[0]))), Math.max(30, Math.min(90, Integer.parseInt(w[1]))));
+                        back = h.shot(Math.max(240, Math.min(1440, Integer.parseInt(w[0]))), Math.max(30, Math.min(90, Integer.parseInt(w[1]))), w.length > 2 ? Math.max(0, Math.min(4000, Integer.parseInt(w[2]))) : 0);
                     } else if (what.equals("act")) h.act(text, ai);
                     else if (what.equals("app")) back = h.open(text);
                     ok = true;

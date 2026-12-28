@@ -553,7 +553,8 @@ let warmTimer = 0, warmed = '', warmedAt = 0;
 /** Opens the app that will most likely answer, while the user is still typing. */
 function warmUp(wait = 0) {
   clearTimeout(warmTimer); warmTimer = setTimeout(() => {
-    const list = ready(); if (!(window.TrineAndroid?.helperWarm || S.device.model) || document.hidden || low() || !list.length || chat && running.has(chat.id) && !$('#input').value.trim()) return;
+    const list = ready(); if (!(window.TrineAndroid?.helperWarm || S.device.model || OWN && deviceIntent($('#input').value)) || document.hidden || low() || !list.length || chat && running.has(chat.id) && !$('#input').value.trim()) return;
+    if (wanted($('#input').value) && list.some(e => e.provider === 'claude-cli' && !e.link)) { const e = list.find(x => x.id === S.model), tier = e?.tier === 'best' ? 'swift' : 'fast'; if ((!e || e.provider === 'claude-cli') && (warmed !== 'use ' + tier || Date.now() - warmedAt > 60000)) { warmed = 'use ' + tier; warmedAt = Date.now(); if (OWN) Host.warm?.(tier); else TrineAndroid.helperWarm('claude', tier, '', ''); } return; }
     const text = $('#input').value, images = files.filter(f => f.image).length, c = classify(text, { images, last: lastRoute(chat) }), act = S.act.on ? { mode: S.act.commands ? 'full' : 'files', scope: S.act.scope } : null;
     const all = rank(list, c, { S, speed: meta.speed, learned: meta.learned, resting, images, last: chat?.messages.findLast(m => m.engine)?.engine }).filter(e => !act || mayAct(e)), e = S.offlineLocal && isOffline() ? homeAIs()[0] : S.model !== 'auto' && all.find(x => x.id === S.model) || all[0];
     if (e?.provider === 'device') { if (warmed !== e.id || Date.now() - warmedAt > 60000) { warmed = e.id; warmedAt = Date.now(); Host.local.start(e.file, LOCAL_CONTEXT).catch(() => {}); } return; }
@@ -1196,7 +1197,7 @@ async function linkAnswer(m) {
       const e = engines(S, keys, clis).find(x => x.id === q.engine); if (!e) throw new ProviderError('That AI is no longer connected on your PC.', 'down');
       const stop = new AbortController(); let wait = '', timer = 0;
       const push = async () => { timer = 0; const d = wait; wait = ''; if (d && !await say({ d })) stop.abort(); };
-      const r = await ask(e, q.ctx, { S, keys, signal: stop.signal, onDelta: d => { wait += d; timer ||= setTimeout(push, 70); }, onThink: k => { say({ k }); }, onStep: s => { say({ s }); } });
+      const r = await ask(q.tier === 'swift' && e.tier === 'best' ? { ...e, tier: 'swift' } : e, q.ctx, { S, keys, signal: stop.signal, next: !!q.next, onDelta: d => { wait += d; timer ||= setTimeout(push, 70); }, onThink: k => { say({ k }); }, onStep: s => { say({ s }); } });
       clearTimeout(timer); await push(); count(e.provider, r.usage, 0); return await say({ usage: r.usage, cut: r.cut }, true);
     }
     if (q.op === 'sync') {
@@ -1481,6 +1482,7 @@ async function screenShot(n, w, q, have, bare, all) {
   let h = img.length; for (let i = 0; i < img.length; i += 7) h = (h * 31 + img.charCodeAt(i)) | 0; const tag = String(h); return tag === have ? { tag } : { img, w: c.w, h: c.h, tag };
 }
 const ACT_OK = /^(?:(?:click|glide|drag|scroll|move|key) \d+ [^\n]{1,80}|type \d+\n[\s\S]{0,5000})$/;
+let lastDots = null;                                                                           // what the AI saw last
 async function controlAnswer(q, say, self) {
   if (q.op === 'pc.take') {                                                                    // something the user sent to the phone from here
     const f = outbox.find(x => x.id === q.fid); if (q.done) { outbox = outbox.filter(x => x.id !== q.fid); drawPane(); return say({}, true); }
@@ -1490,12 +1492,17 @@ async function controlAnswer(q, say, self) {
   const txt = async (what, body) => (await Host.pc(what, body)).text();
   if (q.op === 'pc.on' && !self) { await controlServe(); if (!S.link.control) throw new Error(status.control || OFF); }
   if (q.op === 'pc.on') return say({ screens: S.link.screens || 1 }, true);
+  // What the screens show before something opens, to notice when it is there.
+  const seeAll = () => Promise.all(Array.from({ length: S.link.screens || 1 }, async (_, i) => (await toJpeg(await (await Host.pc('screen', i + ' bare')).arrayBuffer(), 0, .5, true)).sig));
   if (q.op === 'pc.screen') {
     // The screen where the last window opened, unless the user or the AI went to another one since.
     let n = q.n | 0, on = -1; if (q.auto && (S.link.screens || 1) > 1) { on = +await txt('where', '').catch(() => -1); if (on >= 0 && on !== q.base) n = on; } if (n !== q.n) q.have = '';
-    const s = await screenShot(n, q.w === 0 ? 0 : Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare, q.all); return say({ ...s, n, on }, true);
+    if (q.calm) { await calm(seeAll, lastDots, Math.min(4000, q.calm | 0)); if (q.auto && (S.link.screens || 1) > 1) { const w = +await txt('where', '').catch(() => -1); if (w >= 0 && w !== q.base) { n = on = w; q.have = ''; } } }
+    const s = await screenShot(n, q.w === 0 ? 0 : Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare, q.all); if (s.all) lastDots = s.all.map(fromB64); return say({ ...s, n, on, quick: 1 }, true);
   }
-  if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 60)); } finally { mute = ''; } return say({}, true); }
+  if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 40)); } finally { mute = ''; } return say({}, true); }
+  if (q.op === 'pc.app' || q.op === 'pc.open') lastDots = await seeAll().catch(() => null);
+  if (q.op === 'pc.app') return say({ name: await txt('app', String(q.name).slice(0, 80)) }, true);
   if (q.op === 'pc.open') { await Host.open(String(q.url)); return say({}, true); }
   if (q.op === 'pc.list') return say({ list: (await txt('list', String(q.path))).split('\n').filter(Boolean).map(l => { const [d, size, at, name] = l.split('\t'); return { dir: d === 'd', size: +size, at: +at, name }; }) }, true);
   if (q.op === 'pc.size') { const [size, name] = (await txt('size', String(q.path))).split('\t'); return say({ size: +size, name }, true); }
@@ -1536,7 +1543,7 @@ const handDo = (what, text, ai) => new Promise((ok, no) => { const id = 'h' + Da
 async function handSelf(op, o = {}, signal) {
   signal?.throwIfAborted(); if (!handsReady()) throw new Error('Turn on Trine under Settings, This phone, Tap and type in other apps.');
   if (op === 'on' || op === 'begin') { A.handsSay(o.far ? 'Your computer uses this phone' : 'Working', false); return { screens: 1 }; }
-  if (op === 'screen') { const [w, h, img] = (await handDo('shot', `${Math.min(1080, o.w | 0 || 720)} ${Math.round((+o.q || .6) * 100)}`)).split(' '); signal?.throwIfAborted(); let t = img.length; for (let i = 0; i < img.length; i += 7) t = t * 31 + img.charCodeAt(i) | 0; const tag = String(t); return tag === o.have ? { tag, same: 1 } : { img, w: +w, h: +h, tag }; }
+  if (op === 'screen') { const [w, h, img] = (await handDo('shot', `${Math.min(1080, o.w | 0 || 720)} ${Math.round((+o.q || .6) * 100)} ${Math.min(4000, o.calm | 0)}`)).split(' '); signal?.throwIfAborted(); let t = img.length; for (let i = 0; i < img.length; i += 7) t = t * 31 + img.charCodeAt(i) | 0; const tag = String(t); return tag === o.have ? { tag, same: 1 } : { img, w: +w, h: +h, tag, quick: 1 }; }
   if (op === 'act') { if (!ACT_OK.test(o.a)) throw new Error('This action is not known.'); await handDo('act', o.a, o.ai); return {}; }
   if (op === 'app') return { name: await handDo('app', String(o.name).slice(0, 80)) };
   if (op === 'open') { if (!/^https:\/\/[^\s"]+$/.test(o.url)) throw new Error('Only https pages can be opened.'); A.open(o.url); return {}; }
@@ -1606,8 +1613,12 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
   }
   if (T) throw new Error(`Trine already works on ${T.at === 'pc' ? 'the computer' : 'the phone'} in another chat. Stop that first.`);
   const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), k = classify(use.task || user.text, { images: 1 }), q = rank(list, k, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === choice); if (mine) q.unshift(mine);
-  if (!q.length) throw new Error('This needs an AI that can see pictures. Sign in to Claude or ChatGPT, or add a Gemini key.');
-  if (await checkOffline()) throw new Error('This needs the internet. The local AI cannot see the screen.');
+  const go = openFirst(use.task || user.show || user.text), blind = !q.length;
+  // Small steps need speed more than depth: the fast models first, then the strong ones with little thinking.
+  if (choice === 'auto') q.sort((a, b) => (b.tier === 'fast') - (a.tier === 'fast')); for (const [i, e] of q.entries()) if (e.tier === 'best') q[i] = { ...e, tier: 'swift' };
+  const unable = () => { if (blind) throw new Error('This needs an AI that can see pictures. Sign in to Claude or ChatGPT, or add a Gemini key.'); };
+  if (!go) { unable(); if (await checkOffline()) throw new Error('This needs the internet. The local AI cannot see the screen.'); }
+  const warm = () => { const e = q[0]; if (e?.provider === 'claude-cli' && !e.link) OWN ? Host.warm?.(e.tier) : A?.helperWarm?.('claude', e.tier, '', ''); };
   const t = T = { at, own, c, msg, n: PH ? 0 : S.pcScreen | 0, base: -2, screens: 1, name: '', tip: null, pic: '' }, call = (op, o) => send(op, o, signal), view = () => R?.at_ === at ? R : null; let pick = 0, open = null, done = '';
   const tell = x => { step(x); view()?.note(x); if (PH && own) A.handsSay(x, false); };
   try {
@@ -1615,7 +1626,7 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
     const first = own && !(PH ? S.phOwn : S.pcOwn), task = use.task || user.show || user.text;
     if (first) { if (!await ask1(`Let the AI use this ${it}?`, PH ? 'It sees your screen and taps for you while a task runs. A small button stays at the edge. Tap it to stop, or drag it away. Close anything private first.' : 'It sees this screen and uses the mouse and keyboard while a task runs. Close anything private first.', ic, signal)) { msg.text = 'All right, I did nothing.'; return; } S[PH ? 'phOwn' : 'pcOwn'] = true; saveS(); }
     else if (asked && !before && !await ask1(`Use ${own ? `this ${it}` : `your ${it}`} for this?`, task, ic, signal)) { msg.text = 'All right, I did nothing.'; return; }
-    A?.hold?.(true); if (PH && own) handsStop = () => stop.abort(); step('Looking at the screen');
+    A?.hold?.(true); if (PH && own) handsStop = () => stop.abort(); if (!go?.only) { warm(); step('Looking at the screen'); }
     if (own && !PH) t.screens = S.link.screens = +await (await Host.pc('on')).text() || 1; else if (!own) t.screens = (await call('on').catch(e => { signal.throwIfAborted(); return call('on'); })).screens || 1; t.n %= t.screens;
     const said = c.messages.filter(m => m !== msg && m !== user && !m.error && m.text).slice(-6).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${(m.show ?? m.text).slice(0, 400)}`).join('\n').slice(-1500);
     /** One step of thinking. Another AI goes on when one is at its limit. */
@@ -1623,28 +1634,34 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
       for (;;) {
         const e = q[pick]; if (!e) throw new Error('No AI could go on with this.'); if (t.name !== e.name) { t.name = e.name; Object.assign(msg, tag(e)); show(); } view()?.tipOn(e.name);
         const setup = setupOf(e, null) + '/' + at, next = crypto.randomUUID(), fresh = !open || open.setup !== setup || open.size > 45000, live = stays(e) ? { next, prev: fresh ? '' : open.next, delta: fresh ? '' : news } : undefined;
-        try { const a = await ask(e, { system: PH ? PHONE_RULES : PC_RULES + (own ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
+        try { const a = await ask(e, { system: PH ? PHONE_RULES : PC_RULES + (own ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal, live, maxOut: 2000, next: true }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
         catch (x) { if (x.name === 'AbortError') throw x; open = null; if (x.kind === 'limit') resting[e.kind === 'cli' ? e.provider : e.id] = Date.now() + 6e5; tell(`${e.name} ${x.kind === 'limit' ? 'is at its limit' : 'could not go on'}`); do pick++; while (q[pick] && x.kind === 'limit' && q[pick].provider === e.provider && q[pick].link === e.link); }
       }
     };
     const yes = x => new Promise((ok, no) => { signal.addEventListener('abort', () => no(new DOMException('Stopped', 'AbortError')), { once: true }); if (PH && own) { handsAsk = ok; A.handsSay(x, true); setTimeout(() => { if (handsAsk === ok) handsAnswer(false); }, 120000); return; } if (OWN) Host.tell('Trine needs a yes or no', x); else if (document.hidden) A?.tell?.('Your computer needs a yes or no', x); islandLocal('Should the AI do this?', x, ic, () => ok(true), false, () => ok(false), 120); });
     /** Brings the pointer to where the action happens, so that you see it coming. */
     const follow = async a => {
-      const w = a.split('\n')[0].split(' '); if (!['click', 'drag', 'scroll'].includes(w[0])) return; const to = [+w[2], +w[3]], from = t.tip || [.5, .5], ms = PH ? 200 : Math.round(Math.min(800, 240 + 700 * Math.hypot(to[0] - from[0], to[1] - from[1])));
+      const w = a.split('\n')[0].split(' '); if (!['click', 'drag', 'scroll'].includes(w[0])) return; const to = [+w[2], +w[3]], from = t.tip || [.5, .5], ms = PH ? 120 : Math.round(Math.min(180, 70 + 180 * Math.hypot(to[0] - from[0], to[1] - from[1])));
       t.tip = to; drawLive(); view()?.aim(to, ms); if (PH) return;
       // An older Trine on the computer does not know this one yet. The mouse then jumps, as before.
       await Promise.all([call('act', { a: `glide ${t.n} ${from.join(' ')} ${to.join(' ')} ${ms}` }).catch(e => { if (e.name === 'AbortError') throw e; }), new Promise(k => setTimeout(k, ms))]);
       if (w[0] === 'click') view()?.press(); if (w[0] === 'drag') { t.tip = [+w[4], +w[5]]; view()?.aim(t.tip, 300); }
     };
-    if (PH) { await call('begin'); if (own) await call('act', { a: 'key 0 home' }); await new Promise(k => setTimeout(k, 600)); }
-    done = await pcTask(said ? `${task}\n\nEarlier in this chat, only to understand the task:\n${said}` : task, {
-      look: async () => { const s = await call('screen', { n: t.n, base: t.base, auto: 1, w: PH ? 720 : 1280, q: .72, bare: 1, ai: 1, all: t.screens > 1 ? 1 : 0 }); s.n ??= t.n; if (s.on !== undefined) t.base = s.on; if (s.n !== t.n) { t.n = s.n; t.tip = null; } if (s.img) { t.pic = 'data:image/jpeg;base64,' + s.img; t.w = s.w; t.h = s.h; if (!own) { show(); drawLive(); } view()?.show(s); } return { ...s, all: s.all?.map(fromB64) }; }, think,
+    if (PH) await call('begin'); let opened = '';
+    if (go) try { opened = (await call('app', { name: '=' + go.name })).name; step(`Opened ${opened}`); } catch (e) { if (e.name === 'AbortError') throw e; }
+    if (opened && go.only) { msg.text = `${opened} is open.`; msg.secs = (Date.now() - msg.at) / 1000; msg.why = 'Trine did this by itself, without an AI'; msg.by = 'Trine'; msg.family = ''; msg.model = 'No AI needed'; if (PH && own) A.handsSay('', false); return; }
+    unable(); if (go) { if (await checkOffline()) throw new Error('This needs the internet. The local AI cannot see the screen.'); if (go.only) warm(); }
+    if (PH && own && !opened) await call('act', { a: 'key 0 home' });
+    const begun = opened ? `${task}\n\nTrine already opened ${opened}.` : task; let fresh = opened ? 2500 : PH ? 250 : 0;
+    done = await pcTask(said ? `${begun}\n\nEarlier in this chat, only to understand the task:\n${said}` : begun, {
+      look: async (rest = 0) => { const s = await call('screen', { n: t.n, base: t.base, auto: 1, w: PH ? 640 : 1280, q: .68, bare: 1, ai: 1, all: 1, calm: rest || fresh }); fresh = 0; s.n ??= t.n; if (s.on !== undefined) t.base = s.on; if (s.n !== t.n) { t.n = s.n; t.tip = null; } if (s.img) { t.pic = 'data:image/jpeg;base64,' + s.img; t.w = s.w; t.h = s.h; if (!own) { show(); drawLive(); } view()?.show(s); } return { ...s, all: s.all?.map(fromB64) }; }, think,
+      stuck: () => { const i = q.findIndex((e, i) => i > pick && e.tier !== 'fast' && e.provider === q[pick]?.provider), k = i < 0 ? q.findIndex((e, i) => i > pick && e.tier !== 'fast') : i; if (k > 0) { const [e] = q.splice(k, 1); q.splice(pick, 0, e); open = null; tell('Thinking harder'); } },
       peek: async () => (await call('screen', { n: t.n, w: 0, bare: 1, all: 1 })).all?.map(fromB64),
       // The mouse goes along, because new windows open where it is.
       screen: async n => { t.n = n; t.tip = [.5, .5]; view()?.goScreen(n); await call('act', { a: `move ${n} 0.5 0.5` }).catch(e => { if (e.name === 'AbortError') throw e; }); }, say: tell,
       act: async a => { if (S.pcAsk && !await yes(plain(a))) throw new Error('The user said no to this step.'); if (!(PH && own)) await follow(a); await call('act', { a: a.replace('SCREEN', t.n), ai: 1 }); view()?.soon(); },
-      open: async url => { if (!await yes(`Open ${url}`)) throw new Error('The user said no.'); await call('open', { url }); },
-      ...(PH ? { app: async name => (await call('app', { name })).name } : {}),
+      open: async url => { if (!/^https:\/\/(?:www\.youtube\.com\/results\?|www\.google\.com\/(?:search\?|maps\/search\/))/.test(url) && !await yes(`Open ${url}`)) throw new Error('The user said no.'); await call('open', { url }); },
+      app: async name => (await call('app', { name: String(name).replace(/^=+/, '') })).name,
       files: async path => { const l = (await call('list', { path })).list.sort((a, b) => b.at - a.at); return l.slice(0, 80).map(f => `${f.name}${f.dir ? '/' : `, ${Math.ceil(f.size / 1000)} KB`}, ${new Date(f.at).toLocaleString('sv').slice(0, 16)}`).join('\n') || 'Nothing.'; },
       send: async path => { if (own || PH) throw new Error('Sending files is not available here.'); await fromPc(path, signal); tell(`Sent ${path.split('/').pop()} to this phone`); }, ask: yes,
     }, { signal });

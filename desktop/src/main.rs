@@ -44,6 +44,8 @@ struct State {
     port: u16,
     dir: PathBuf,
     jobs: Mutex<HashMap<String, Arc<Mutex<Child>>>>,
+    /// A started Claude that waits for its question, so that the next step does not wait for the start.
+    spare: Mutex<Option<(String, Child, Instant)>>,
     windows: AtomicUsize,
     seen_window: AtomicBool,
     link: Link,
@@ -120,6 +122,7 @@ fn main() {
         port,
         dir,
         jobs: Mutex::new(HashMap::new()),
+        spare: Mutex::new(None),
         windows: AtomicUsize::new(0),
         seen_window: AtomicBool::new(resume.is_some()),
         link: Link::default(),
@@ -335,6 +338,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
                     pc::shot(n.parse().unwrap_or(0), more == "bare").map(pc::Shot::bmp)
                 }
                 "where" => Ok(pc::active().map_or("-1".into(), |n| n.to_string()).into_bytes()),
+                "app" => pc::open_app(&home(), &body).map(String::into_bytes),
                 "act" => pc::parse(&body).and_then(|(n, a)| pc::act(n, &a)).map(|_| Vec::new()),
                 "list" => pc::list(&home(), &body).map(String::into_bytes),
                 "size" => pc::size(&home(), &body).map(String::into_bytes),
@@ -510,6 +514,46 @@ suppress-connect-headers\nconnect-timeout = 15\nheader = \"Expect:\"\n",
     result
 }
 
+/// "fast" is the small model, "swift" the large one with little thinking.
+fn claude_args(cmd: &mut Command, tier: &str) {
+    cmd.args(["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
+        "--thinking-display", "summarized", "--model", if tier == "fast" { "haiku" } else { "opus" }, "--effort", if tier == "fast" || tier == "swift" { "low" } else { "medium" },
+        "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."]);
+    // Without this the tool would bill an API key instead of the plan.
+    cmd.env_remove("ANTHROPIC_API_KEY");
+}
+
+/// Starts a Claude that waits for its question, for up to a minute.
+fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str) {
+    let mut spare = s.spare.lock().unwrap();
+    if let Some((t, c, at)) = spare.as_mut() {
+        if t == tier && matches!(c.try_wait(), Ok(None)) {
+            *at = Instant::now();
+            return;
+        }
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let mut cmd = Command::new(program);
+    cmd.current_dir(cwd);
+    claude_args(&mut cmd, tier);
+    cmd.args(["--input-format", "stream-json"]);
+    hide_console(&mut cmd);
+    *spare = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok().map(|c| (tier.to_string(), c, Instant::now()));
+    let s = s.clone();
+    thread::spawn(move || loop {
+        thread::sleep(Duration::from_secs(20));
+        let mut spare = s.spare.lock().unwrap();
+        let Some((_, c, at)) = spare.as_mut() else { return };
+        if at.elapsed() > Duration::from_secs(60) {
+            let _ = c.kill();
+            let _ = c.wait();
+            *spare = None;
+            return;
+        }
+    });
+}
+
 /// Runs an official CLI the user installed and signed in to themselves.
 fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> {
     let text = "text/plain; charset=utf-8";
@@ -523,21 +567,44 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
     // An empty folder, so the tool has none of the user's files around it.
     let cwd = s.dir.join("tmp").join("cli");
     fs::create_dir_all(&cwd)?;
+    let tier = req.header("x-tier").to_string();
+    let ready = name == "claude" && req.header("x-input") == "json";
+    if ready && !req.header("x-warm").is_empty() {
+        keep_spare(s, &program, &cwd, &tier);
+        return reply(stream, "200 OK", text, b"");
+    }
+    if ready {
+        let spare = s.spare.lock().unwrap().take();
+        let child = spare.and_then(|(t, mut c, _)| {
+            if t == tier && matches!(c.try_wait(), Ok(None)) {
+                return Some(c);
+            }
+            let _ = c.kill();
+            let _ = c.wait();
+            None
+        });
+        if !req.header("x-next").is_empty() {
+            let (s, program, cwd, tier) = (s.clone(), program.clone(), cwd.clone(), tier.clone());
+            thread::spawn(move || {
+                // The one that answers now comes first.
+                thread::sleep(Duration::from_millis(250));
+                keep_spare(&s, &program, &cwd, &tier);
+            });
+        }
+        if let Some(child) = child {
+            return run_child(stream, s, req.header("x-job"), child, &req.body, false);
+        }
+    }
     let mut cmd = Command::new(program);
     cmd.current_dir(&cwd);
     let prompt = String::from_utf8_lossy(&req.body).to_string();
     let mut stdin = prompt.as_bytes();
     match name {
         "claude" => {
-            let model = if req.header("x-tier") == "fast" { "haiku" } else { "opus" };
-            cmd.args(["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose",
-                "--no-session-persistence", "--strict-mcp-config", "--tools", "", "--thinking-display", "summarized", "--model", model,
-                "--effort", if model == "haiku" { "low" } else { "medium" }, "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."]);
+            claude_args(&mut cmd, &tier);
             if req.header("x-input") == "json" {
                 cmd.args(["--input-format", "stream-json"]);
             }
-            // Without this the tool would bill an API key instead of the plan.
-            cmd.env_remove("ANTHROPIC_API_KEY");
         }
         "codex" => {
             cmd.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", "model_reasoning_summary=\"auto\"", "-c",
@@ -1243,13 +1310,17 @@ fn local_start(s: &State, file: &str, context: u32) -> Result<String, String> {
     Err(format!("The model could not be opened. {}", tail(last, 300)))
 }
 
-fn run_job(mut stream: &TcpStream, s: &Arc<State>, id: &str, mut cmd: Command, stdin: &[u8], http: bool) -> io::Result<()> {
+fn run_job(stream: &TcpStream, s: &Arc<State>, id: &str, mut cmd: Command, stdin: &[u8], http: bool) -> io::Result<()> {
     let text = "text/plain; charset=utf-8";
     hide_console(&mut cmd);
-    let mut child = match cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
-        Ok(c) => c,
-        Err(e) => return reply(stream, "502 Bad Gateway", text, format!("Could not start the helper program: {e}").as_bytes()),
-    };
+    match cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn() {
+        Ok(c) => run_child(stream, s, id, c, stdin, http),
+        Err(e) => reply(stream, "502 Bad Gateway", text, format!("Could not start the helper program: {e}").as_bytes()),
+    }
+}
+
+fn run_child(mut stream: &TcpStream, s: &Arc<State>, id: &str, mut child: Child, stdin: &[u8], http: bool) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
     let mut input = child.stdin.take().expect("stdin");
     let mut out = BufReader::new(child.stdout.take().expect("stdout"));
     let mut err = child.stderr.take().expect("stderr");

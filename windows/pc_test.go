@@ -60,3 +60,19 @@ func TestFilesStayInside(t *testing.T) {
 		t.Error("skill name")
 	}
 }
+
+func TestOpenProgram(t *testing.T) {
+	d := t.TempDir()
+	t.Setenv("TRINE_MENU", d)
+	t.Setenv("PATH", d)
+	os.WriteFile(filepath.Join(d, "xdg-open"), []byte("#!/bin/sh\n"), 0o755)
+	os.MkdirAll(filepath.Join(d, "Office"), 0o755)
+	for _, n := range []string{"Spotify.lnk", "Uninstall Spotify.lnk", "Office/Microsoft Word.lnk", "notes.txt"} {
+		os.WriteFile(filepath.Join(d, n), nil, 0o644)
+	}
+	for name, want := range map[string]string{"=spotify": "Spotify", "word": "Microsoft Word", "=word": "", "notes": "", "=": "", "": ""} {
+		if got, err := openProgram(name); got != want || (err == nil) != (want != "") {
+			t.Errorf("%q opened %q, %v", name, got, err)
+		}
+	}
+}
