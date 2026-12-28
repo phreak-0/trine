@@ -35,7 +35,13 @@ final class Bar {
     /** Where the small button is: which edge, and how far down, from 0 to 1. */
     private boolean left;
     private float down = .32f;
-    private final Runnable shrink = new Runnable() { @Override public void run() { if (bar != null && state == OPEN) draw(SMALL); } };
+    /** Ends what is open. It must work by itself: once a task is over, Android lets the rest of Trine sleep. */
+    private final Runnable shrink = new Runnable() { @Override public void run() {
+        if (bar == null) return;
+        if (state == OPEN) draw(SMALL);
+        else if (state == DONE) hide();
+    } };
+    private long stopped;
 
     Bar(Context c, int layer) {
         context = c;
@@ -67,27 +73,25 @@ final class Bar {
     void say(final String t, final boolean ask) {
         main.post(new Runnable() { @Override public void run() {
             if (t.isEmpty()) { state = DONE; hide(); return; }
+            // Something may still be on its way right after Stop.
+            if (android.os.SystemClock.uptimeMillis() - stopped < 2500) return;
             text = t;
             if (ask) draw(ASK);
             // The start is shown for a moment, so that everybody knows where Stop is.
             else if (state == ASK) draw(SMALL);
-            else if (bar == null || state == DONE) open();
+            else if (bar == null || state == DONE) draw(OPEN);
             else if (state == OPEN) words.setText(t);
             else bar.setContentDescription("Trine: " + t);
         } });
     }
 
-    /** The last words. The app takes them away after a few seconds. */
+    /** The last words, for a few seconds. */
     void done(final String t) {
         main.post(new Runnable() { @Override public void run() {
+            if (android.os.SystemClock.uptimeMillis() - stopped < 2500) return;
             text = t;
             draw(DONE);
         } });
-    }
-
-    private void open() {
-        draw(OPEN);
-        main.postDelayed(shrink, 3000);
     }
 
     private int px(float dp) { return Math.round(dp * context.getResources().getDisplayMetrics().density); }
@@ -98,7 +102,14 @@ final class Bar {
         android.graphics.Point s = new android.graphics.Point();
         WindowManager m = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
         m.getDefaultDisplay().getRealSize(s);
-        LinearLayout b = new LinearLayout(context);
+        LinearLayout b = new LinearLayout(context) {
+            /** Everything is measured again when the phone is turned or unfolded. */
+            @Override protected void onConfigurationChanged(android.content.res.Configuration c) {
+                super.onConfigurationChanged(c);
+                final View me = this;
+                main.postDelayed(new Runnable() { @Override public void run() { if (bar == me) Bar.this.draw(state); } }, 60);
+            }
+        };
         b.setOrientation(next == ASK ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
         b.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable back = new GradientDrawable();
@@ -133,14 +144,17 @@ final class Bar {
         }
         at = new WindowManager.LayoutParams(wide, WindowManager.LayoutParams.WRAP_CONTENT, layer, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                 | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
-        at.gravity = Gravity.TOP | Gravity.LEFT;
-        at.x = next == SMALL || next == OPEN ? left ? px(4) : s.x - wide - px(4) : (s.x - wide) / 2;
+        // Measured from its own edge, so that it stays there on every screen, also beside a camera hole.
+        boolean edge = next == SMALL || next == OPEN;
+        at.gravity = Gravity.TOP | (!edge ? Gravity.CENTER_HORIZONTAL : left ? Gravity.LEFT : Gravity.RIGHT);
+        at.x = edge ? px(4) : 0;
         int id = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
-        at.y = next == SMALL || next == OPEN ? Math.round(down * s.y) : (id > 0 ? context.getResources().getDimensionPixelSize(id) : px(28)) + px(6);
+        at.y = edge ? Math.round(down * s.y) : (id > 0 ? context.getResources().getDimensionPixelSize(id) : px(28)) + px(6);
         b.setOnTouchListener(new Drag(m, s));
         try {
             m.addView(b, at);
             bar = b;
+            if (next == OPEN || next == DONE) main.postDelayed(shrink, next == OPEN ? 3000 : 4000);
         } catch (RuntimeException e) {
             bar = null;
         }
@@ -173,16 +187,18 @@ final class Bar {
                     float dx = e.getRawX() - fromX, dy = e.getRawY() - fromY;
                     if (!moved && Math.hypot(dx, dy) < ViewConfiguration.get(context).getScaledTouchSlop()) return true;
                     moved = true;
-                    put(v, Math.round(x + dx), Math.round(y + dy));
+                    put(v, Math.round((at.gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT ? x - dx : x + dx), Math.round(y + dy));
                     return true;
                 case MotionEvent.ACTION_UP:
                     if (state == SMALL) {
-                        if (!moved) { open(); return true; }
-                        left = at.x + v.getWidth() / 2 < s.x / 2;
-                        put(v, left ? px(4) : s.x - v.getWidth() - px(4), at.y);
+                        if (!moved) { draw(OPEN); return true; }
+                        left = e.getRawX() < s.x / 2;
+                        at.gravity = Gravity.TOP | (left ? Gravity.LEFT : Gravity.RIGHT);
+                        put(v, px(4), at.y);
                     }
                     if (moved && (state == SMALL || state == OPEN)) down = at.y / (float) s.y;
-                    else if (!moved && state == OPEN) { main.removeCallbacks(shrink); draw(SMALL); }
+                    else if (!moved && state == OPEN) draw(SMALL);
+                    else if (!moved && state == DONE) hide();
                     return true;
                 default:
                     return true;
@@ -190,7 +206,9 @@ final class Bar {
         }
 
         private void put(View v, int x, int y) {
-            at.x = Math.max(0, Math.min(s.x - v.getWidth(), x));
+            boolean middle = (at.gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.CENTER_HORIZONTAL;
+            int most = Math.max(0, s.x - v.getWidth());
+            at.x = middle ? Math.max(-most / 2, Math.min(most / 2, x)) : Math.max(0, Math.min(most, x));
             at.y = Math.max(0, Math.min(s.y - v.getHeight(), y));
             m.updateViewLayout(v, at);
         }
@@ -223,6 +241,7 @@ final class Bar {
         v.setGravity(Gravity.CENTER);
         v.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) {
             Owner o = owner;
+            if (kind == 0) { stopped = android.os.SystemClock.uptimeMillis(); state = DONE; }
             hide();
             if (o == null) return;
             if (kind == 0) o.stop();

@@ -1099,7 +1099,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.9, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 5.0, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1406,7 +1406,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void handsSay(String text, boolean ask) {
             Reach h = reach();
-            if (h == null) return;
+            // Taking it away always works, also when wireless debugging has just ended.
+            if (h == null) { if (text.isEmpty() && wire != null) wire.say("", false); return; }
             Bar.owner = new Bar.Owner() {
                 @Override public void stop() { js("handsStop()"); }
                 @Override public void answer(boolean yes) { js("handsAnswer(" + yes + ")"); }
@@ -1417,8 +1418,7 @@ public class MainActivity extends Activity {
         /** The result, for a few seconds. */
         @JavascriptInterface
         public void handsDone(String text) {
-            Reach h = reach();
-            if (h != null) h.done(text);
+            if (wire != null) wire.done(text);
         }
 
         @JavascriptInterface

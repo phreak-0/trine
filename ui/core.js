@@ -714,7 +714,7 @@ async function linkOpen(code, id, body, newer) {
    A small note on GitHub says what the newest version is. It counts only with
    the signature of the key that also signs the Android app, so nobody else can
    offer an update, even with access to the page. */
-const VERSION = '4.9', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const VERSION = '5.0', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
 const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function readNote(text, key = UPDATE_KEY) {

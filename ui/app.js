@@ -1650,9 +1650,9 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
     }, { signal });
     msg.text = done || 'Done.'; msg.why = `Used ${deviceName(at)}`; msg.secs = (Date.now() - msg.at) / 1000;
     if (PH && own) A.handsDone('Done. ' + msg.text.slice(0, 160)); else if (OWN) Host.tell('Trine is done', msg.text); if (document.hidden) A?.tell?.(PH ? 'Trine is done' : 'Your computer is done', msg.text);
-  } catch (e) { if (PH && own) A.handsDone('Stopped'); else if (document.hidden && e.name !== 'AbortError') A?.tell?.(`The task on your ${it} stopped`, e.message); throw e; }
+  } catch (e) { if (PH && own) { if (e.name === 'AbortError') A.handsSay('', false); else A.handsDone('Stopped. ' + String(e.message).slice(0, 160)); } else if (document.hidden && e.name !== 'AbortError') A?.tell?.(`The task on your ${it} stopped`, e.message); throw e; }
   finally {
-    T = null; islandNo(); handsAsk = null; A?.hold?.(false); view()?.over(); if (PH && own) { handsStop = () => {}; setTimeout(() => { if (!T) A.handsSay('', false); }, 5000); }
+    T = null; islandNo(); handsAsk = null; A?.hold?.(false); view()?.over(); if (PH && own) { handsStop = () => {}; }
     if (own && !PH) { if (!S.link.control) Host.pc('off').catch(() => {}); else controlServe(); }
   }
 }

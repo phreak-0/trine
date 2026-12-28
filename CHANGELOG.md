@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.0 (28 December 2026)
+- The small button goes away at once after Stop, and by itself after a result
+- It keeps its place and size when the phone is turned or unfolded
+
 ## 4.9 (28 December 2026)
 - While an AI uses the phone, only a small button stays on top, at the edge. Tap it to see what happens and to stop, or drag it anywhere. It moves away by itself when the AI needs that spot, and opens only for a question
 - A color picker made for Trine, in place of the old one from Android
