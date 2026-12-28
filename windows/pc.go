@@ -26,6 +26,7 @@ var (
 
 // action is one thing to do. Places are parts of the screen, from 0 to 1.
 type action struct {
+	screen   int
 	kind     string
 	x, y     float64
 	toX, toY float64
@@ -45,9 +46,11 @@ func parseAction(body string) (action, error) {
 	if len(w) < 2 {
 		return a, errAction
 	}
-	if _, err := strconv.ParseUint(w[1], 10, 8); err != nil {
+	n, err := strconv.ParseUint(w[1], 10, 8)
+	if err != nil {
 		return a, errAction
 	}
+	a.screen = int(n)
 	places := map[string]int{"move": 2, "click": 2, "scroll": 2, "drag": 4, "glide": 4}[a.kind]
 	if len(w) < 2+places {
 		return a, errAction
@@ -280,14 +283,17 @@ func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte)
 	var err error
 	switch what {
 	case "on":
-		if err = canControl(); err == nil {
+		var n int
+		if n, err = canControl(); err == nil {
 			control.Store(true)
-			out = []byte("1")
+			out = []byte(strconv.Itoa(n))
 		}
 	case "off":
 		control.Store(false)
 	case "screen":
-		out, err = screenshot(strings.HasSuffix(string(body), " bare"))
+		n, more, _ := strings.Cut(string(body), " ")
+		i, _ := strconv.Atoi(n)
+		out, err = screenshot(i, more == "bare")
 	case "act":
 		var a action
 		if a, err = parseAction(string(body)); err == nil {

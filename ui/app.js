@@ -1397,15 +1397,18 @@ function usedNow() {
 const bytes64 = async b => toB64(new Uint8Array(await b.arrayBuffer()));
 let shotWorker = null, shotNo = 0; const shotWait = new Map();
 /** Makes the picture small in a worker, which stays quick while this window is behind others. */
-function toJpeg(raw, w, q) {
+function toJpeg(raw, w, q, sig) {
   if (!shotWorker) {
     shotWorker = new Worker('worker.js'); shotWorker.onmessage = ({ data: d }) => { const p = shotWait.get(d.id); shotWait.delete(d.id); if (p) d.err ? p[1](new Error(d.err)) : p[0](d); };
     shotWorker.onerror = () => { for (const p of shotWait.values()) p[1](new Error('The picture of the screen could not be made.')); shotWait.clear(); shotWorker = null; };
   }
-  return new Promise((ok, no) => { const id = ++shotNo; shotWait.set(id, [ok, no]); shotWorker.postMessage({ id, raw, w, q }, [raw]); });
+  return new Promise((ok, no) => { const id = ++shotNo; shotWait.set(id, [ok, no]); shotWorker.postMessage({ id, raw, w, q, sig }, [raw]); });
 }
-async function screenShot(n, w, q, have, bare) {
-  const c = await toJpeg(await (await Host.pc('screen', n + (bare ? ' bare' : ''))).arrayBuffer(), w, q), img = toB64(new Uint8Array(c.jpeg));
+async function screenShot(n, w, q, have, bare, all) {
+  const take = async (i, w, sig) => toJpeg(await (await Host.pc('screen', i + (bare ? ' bare' : ''))).arrayBuffer(), w, q, sig);
+  // For the AI: a few grey dots of every screen, to see where something changed.
+  if (all) { const l = []; let c = null; for (let i = 0; i < (S.link.screens || 1); i++) { const x = await take(i, i === n ? w : 0, true); if (i === n) c = x; l.push(toB64(x.sig)); } return { ...(w && c ? { img: toB64(new Uint8Array(c.jpeg)), w: c.w, h: c.h } : {}), all: l, tag: '' }; }
+  const c = await take(n, w), img = toB64(new Uint8Array(c.jpeg));
   let h = img.length; for (let i = 0; i < img.length; i += 7) h = (h * 31 + img.charCodeAt(i)) | 0; const tag = String(h); return tag === have ? { tag } : { img, w: c.w, h: c.h, tag };
 }
 const ACT_OK = /^(?:(?:click|glide|drag|scroll|move|key) \d+ [^\n]{1,80}|type \d+\n[\s\S]{0,5000})$/;
@@ -1418,7 +1421,7 @@ async function controlAnswer(q, say, self) {
   const txt = async (what, body) => (await Host.pc(what, body)).text();
   if (q.op === 'pc.on' && !self) { await controlServe(); if (!S.link.control) throw new Error(status.control || OFF); }
   if (q.op === 'pc.on') return say({ screens: S.link.screens || 1 }, true);
-  if (q.op === 'pc.screen') return say(await screenShot(q.n | 0, Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare), true);
+  if (q.op === 'pc.screen') return say(await screenShot(q.n | 0, q.w === 0 ? 0 : Math.min(1920, q.w | 0 || 1280), Math.min(.9, +q.q || .6), q.have, q.bare, q.all), true);
   if (q.op === 'pc.act') { if (!ACT_OK.test(q.a)) throw new Error('This action is not known.'); if (self) mute = /^(?:type|key)/.test(q.a) ? 'key' : 'pointer'; try { await Host.pc('act', q.a); if (self) await new Promise(r => setTimeout(r, 60)); } finally { mute = ''; } return say({}, true); }
   if (q.op === 'pc.open') { await Host.open(String(q.url)); return say({}, true); }
   if (q.op === 'pc.list') return say({ list: (await txt('list', String(q.path))).split('\n').filter(Boolean).map(l => { const [d, size, at, name] = l.split('\t'); return { dir: d === 'd', size: +size, at: +at, name }; }) }, true);
@@ -1451,17 +1454,20 @@ let R = null;                                                                   
 const PCKEYS = [['Enter', 'enter'], ['Esc', 'esc'], ['Tab', 'tab'], ['Delete', 'backspace'], ['Super', 'super'], ['Copy', 'ctrl+c'], ['Paste', 'ctrl+v'], ['Undo', 'ctrl+z'], ['Close', 'alt+f4'], ['Switch', 'alt+tab'], ['←', 'left'], ['↓', 'down'], ['↑', 'up'], ['→', 'right']];
 async function remote() {
   if (!OWN && !S.link.address) return settings('computer'); if (R) return; closeLayer(); document.body.classList.remove('side-open');
-  const r = R = { n: OWN ? S.pcScreen | 0 : 0, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, log: [], task: null, stop: new AbortController() };
+  const r = R = { n: S.pcScreen | 0, screens: 1, zoom: 1, x: 0, y: 0, tag: '', live: true, log: [], task: null, stop: new AbortController() };
   const img = el('img', { alt: 'The screen of your computer', draggable: false }), view = el('div.view', {}, el('p.quiet', {}, 'Connecting…')), log = el('div.steps', { role: 'log', 'aria-live': 'polite' });
   const say = (t, cls = '') => { r.log.push(t); log.append(el('p' + cls, {}, t)); while (log.children.length > 60) log.firstChild.remove(); log.hidden = false; log.scrollTop = 1e9; };
   const act = a => pcCall('act', { a: a.replace('SCREEN', r.n) }).then(() => { r.soon = 1; r.wake?.(); }).catch(e => toast(e.message));
   const typed = el('input.field', { placeholder: 'Type on the computer', 'aria-label': 'Type on the computer', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if (typed.value) act('type SCREEN\n' + typed.value); else act('key SCREEN enter'); typed.value = ''; } } });
   const keysBox = el('div.keys', { hidden: true }, el('div.join', {}, typed, btn('Type', () => { if (typed.value) act('type SCREEN\n' + typed.value); typed.value = ''; }, '.main')), el('div.chips-row', {}, PCKEYS.map(([t, k]) => el('button.key', { type: 'button', onclick: () => act('key SCREEN ' + k) }, t))));
   const goal = el('textarea.field', { rows: 1, placeholder: 'Tell the AI what to do', 'aria-label': 'Task for the AI', oninput: () => { goal.style.height = 'auto'; goal.style.height = Math.min(120, goal.scrollHeight) + 'px'; } });
-  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; if (OWN) view.hidden = on; };
-  const screenBtn = iconBtn('pc', 'Next screen', () => { r.n = (r.n + 1) % r.screens; r.tag = ''; r.wake?.(); if (OWN) { S.pcScreen = r.n; saveS(); peek(); } }), keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }); screenBtn.hidden = true;
-  const box = el('div' + (OWN ? '.own' : ''), { id: 'remote', role: 'dialog', 'aria-label': OWN ? 'This computer' : 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('b', {}, OWN ? 'This computer' : 'Your computer'), screenBtn, OWN ? null : keyBtn, OWN ? null : iconBtn('folder', 'Files', () => pcFiles('')), iconBtn('more', 'Options', e => menu(e.currentTarget, [item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }), item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })]))),
-    view, log, keysBox, el('form.task', { onsubmit: e => { e.preventDefault(); if (r.task) return r.task.abort(); const t = goal.value.trim(); if (t) start(t); } }, goal, run));
+  const run = el('button.go', { type: 'submit', 'aria-label': 'Start' }, icon('up')), look = on => { run.replaceChildren(icon(on ? 'stop' : 'up')); run.setAttribute('aria-label', on ? 'Stop' : 'Start'); goal.disabled = on; if (OWN) view.hidden = on; box.classList.toggle('busy', on); };
+  const tabs = el('div.screens', { role: 'tablist', 'aria-label': 'Screens', hidden: true });
+  const drawTabs = () => { tabs.hidden = r.screens < 2; tabs.replaceChildren(...Array.from({ length: r.screens }, (_, i) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(i === r.n), onclick: () => { goScreen(i); if (OWN) peek(); } }, icon('pc'), `Screen ${i + 1}`))); };
+  const goScreen = n => { if (n === r.n) return; r.n = n; r.tag = ''; r.zoom = 1; r.x = r.y = 0; r.at = null; S.pcScreen = n; saveS(); drawTabs(); if (r.mine) tipOn(''); r.wake?.(); };
+  const keyBtn = iconBtn('keyboard', 'Keyboard', () => { keysBox.hidden = !keysBox.hidden; keyBtn.setAttribute('aria-pressed', String(!keysBox.hidden)); if (!keysBox.hidden) typed.focus(); }), state = el('small', {}, OWN ? '' : 'Connecting'), pad = OWN ? null : el('div.pad', { role: 'application', 'aria-label': 'Touchpad' }, el('p', {}, 'Touchpad'), el('small', {}, 'Slide to move and tap to click. Hold for a right click, two fingers to scroll.'));
+  const box = el('div' + (OWN ? '.own' : ''), { id: 'remote', role: 'dialog', 'aria-label': OWN ? 'This computer' : 'Your computer' }, el('header', {}, iconBtn('back', 'Close', () => closeRemote()), el('div.who', {}, el('b', {}, OWN ? 'This computer' : S.link.name || 'Your computer'), OWN ? null : state), OWN ? null : keyBtn, OWN ? null : iconBtn('folder', 'Files', () => pcFiles('')), iconBtn('more', 'Options', e => menu(e.currentTarget, [item('check', S.pcAsk ? 'Asks before each step' : 'Ask before each step', 'You say yes to everything the AI does', () => { S.pcAsk = !S.pcAsk; saveS(); }, { on: S.pcAsk }), item('retry', 'Fit the screen', '', () => { r.zoom = 1; r.x = r.y = 0; place(); })]))),
+    view, tabs, pad, log, keysBox, el('form.task', { onsubmit: e => { e.preventDefault(); if (r.task) return r.task.abort(); const t = goal.value.trim(); if (t) start(t); } }, goal, run));
   log.hidden = true; document.body.append(box); document.body.classList.add('remote-open'); r.box = box;
   /* The picture: one finger taps, drags to move or scroll, and holds for the right button. Two fingers zoom. */
   const fit = () => { const w = view.clientWidth, h = view.clientHeight, k = Math.min(w / r.w, h / r.h); return { w, h, iw: r.w * k * r.zoom, ih: r.h * k * r.zoom }; };
@@ -1501,7 +1507,25 @@ async function remote() {
     if (w[0] === 'click') { tip.classList.remove('press'); void tip.offsetWidth; tip.classList.add('press'); }
     if (w[0] === 'drag') { r.at = [+w[4], +w[5]]; tipTo(300); }
   };
-  const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; place(); } } r.tag = s.tag; };
+  if (pad) {
+    const f = new Map(); let g = null, hold = 0, sending = false, next = false;
+    const send = async () => { if (sending) { next = true; return; } sending = true; do { next = false; await pcCall('act', { a: `move ${r.n} ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)}` }).catch(() => {}); } while (next && R === r); sending = false; r.soon = 1; r.wake?.(); };
+    const press = b => { r.mine = true; r.at ||= [.5, .5]; tip.classList.remove('press'); void tip.offsetWidth; tip.classList.add('press'); act(`click SCREEN ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)} ${b} 1`); };
+    pad.onpointerdown = e => {
+      if (!r.w) return; pad.setPointerCapture(e.pointerId); f.set(e.pointerId, [e.clientX, e.clientY]); clearTimeout(hold); pad.classList.add('used'); r.mine = true; tipOn('');
+      if (f.size === 1) { g = { d: 0, roll: 0, most: 1 }; hold = setTimeout(() => { if (g && g.d < 9 && f.size === 1) { g.held = true; navigator.vibrate?.(15); press('right'); } }, 520); } else if (g) g.most = 2;
+    };
+    pad.onpointermove = e => {
+      const was = f.get(e.pointerId); if (!was || !g) return; const dx = e.clientX - was[0], dy = e.clientY - was[1]; f.set(e.pointerId, [e.clientX, e.clientY]); g.d += Math.hypot(dx, dy); if (g.d < 9 || g.held) return; clearTimeout(hold);
+      if (g.most > 1) { g.roll += dy / f.size; const n = Math.trunc(-g.roll / 22); if (n) { g.roll += n * 22; act(`scroll SCREEN ${r.at[0].toFixed(5)} ${r.at[1].toFixed(5)} ${n}`); } return; }
+      // Slow is exact, fast goes far.
+      const k = (1 + Math.min(2.5, Math.hypot(dx, dy) / 9)) / Math.max(1, view.clientWidth), c = v => Math.max(0, Math.min(1, v)); r.at = [c(r.at[0] + dx * k), c(r.at[1] + dy * k * r.w / r.h)];
+      if (r.zoom > 1.02) { const z = fit(); r.x = (.5 - r.at[0]) * z.iw; r.y = (.5 - r.at[1]) * z.ih; place(); } tipTo(0); send();
+    };
+    const lift = e => { if (!f.delete(e.pointerId) || f.size) return; clearTimeout(hold); const x = g; g = null; if (x && !x.held && x.d < 9 && e.type === 'pointerup') press(x.most > 1 ? 'right' : 'left'); };
+    pad.onpointerup = lift; pad.onpointercancel = lift;
+  }
+  const show = s => { if (s.img) { r.w = s.w; r.h = s.h; img.src = 'data:image/jpeg;base64,' + s.img; if (!img.isConnected) view.replaceChildren(img, tip); if (r.sized !== `${s.w}/${s.h}`) { r.sized = `${s.w}/${s.h}`; view.style.setProperty('--shape', s.w / s.h); place(); } } r.tag = s.tag; };
 
   /** One picture, to show which screen the AI works on. */
   const peek = async () => { try { show(await pcCall('screen', { n: r.n, w: 1280, q: .6, bare: 1 })); } catch (e) { view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', peek, '.main'))); } };
@@ -1512,11 +1536,11 @@ async function remote() {
     if (await checkOffline()) return say('This needs the internet. The local AI cannot see the screen.', '.bad'); if (r.task) return;
     const stop = r.task = new AbortController(); let at = 0, open = null; look(true); goal.value = ''; goal.style.height = 'auto'; goal.blur(); say(task, '.goal'); A?.hold?.(true); let last = '';
     /** One step of thinking. Another AI goes on when one is at its limit. */
-    const think = async (text, pic, news) => {
+    const think = async (text, pic, news, more = []) => {
       for (;;) {
         const e = q[at]; if (!e) throw new Error('No AI could go on with this.'); if (last !== e.name) say(`${last = e.name} is on it`, '.quiet'); if (R === r) tipOn(e.name);
         const setup = setupOf(e, null) + '/pc', next = crypto.randomUUID(), fresh = !open || open.setup !== setup || open.size > 45000, live = stays(e) ? { next, prev: fresh ? '' : open.next, delta: fresh ? '' : news } : undefined;
-        try { const a = await ask(e, { system: PC_RULES + (OWN ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: ['data:image/jpeg;base64,' + pic] }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
+        try { const a = await ask(e, { system: PC_RULES + (OWN ? PC_SELF : ''), memory: '', messages: [{ role: 'user', text, images: [pic, ...more].map(x => 'data:image/jpeg;base64,' + x) }] }, { S, keys, signal: stop.signal, live, maxOut: 2000 }); count(e.provider, a.usage, 0); open = live ? { setup, next, size: (fresh ? est(text) + est(PC_RULES) : open.size + est(news)) + 1400 + (a.usage.out || 0) } : null; return a.text; }
         catch (x) { if (x.name === 'AbortError') throw x; open = null; if (x.kind === 'limit') resting[e.kind === 'cli' ? e.provider : e.id] = Date.now() + 6e5; say(`${e.name} ${x.kind === 'limit' ? 'is at its limit' : 'could not go on'}`, '.quiet'); do at++; while (q[at] && x.kind === 'limit' && q[at].provider === e.provider && q[at].link === e.link); }
       }
     };
@@ -1524,7 +1548,11 @@ async function remote() {
     const call = (op, o) => pcCall(op, o, stop.signal);
     try {
       const end = await pcTask(task, {
-        look: async () => { const s = await call('screen', { n: r.n, w: 1280, q: .72, bare: 1 }); if (R === r) show(s); return s; }, think, say: t => say(t),
+        look: async () => { const n = r.n, s = await call('screen', { n, w: 1280, q: .72, bare: 1, all: r.screens > 1 ? 1 : 0 }); if (R === r && n === r.n) show(s); return { ...s, n, all: s.all?.map(fromB64) }; }, think,
+        peek: async () => (await call('screen', { n: r.n, w: 0, bare: 1, all: 1 })).all?.map(fromB64),
+        rest: async n => { const l = []; for (let i = 0; i < Math.min(4, r.screens); i++) if (i !== n) l.push({ n: i, img: (await call('screen', { n: i, w: 1024, q: .6, bare: 1 })).img }); return l; },
+        // The mouse goes along, because new windows open where it is.
+        screen: async n => { if (n !== r.n) say(`Looks at screen ${n + 1}`, '.quiet'); goScreen(n); r.at = [.5, .5]; await call('act', { a: `move ${n} 0.5 0.5` }).catch(e => { if (e.name === 'AbortError') throw e; }); if (R === r) { tipOn(last); tipTo(0); } }, say: t => say(t),
         act: async a => { if (S.pcAsk && !await yes(plain(a))) throw new Error('The user said no to this step.'); await follow(a, call); await call('act', { a: a.replace('SCREEN', r.n) }); r.soon = 1; r.wake?.(); },
         open: async url => { if (!await yes(`Open ${url}`)) throw new Error('The user said no.'); await call('open', { url }); },
         files: async path => { const l = (await call('list', { path })).list.sort((a, b) => b.at - a.at); return l.slice(0, 80).map(f => `${f.name}${f.dir ? '/' : `, ${Math.ceil(f.size / 1000)} KB`}, ${new Date(f.at).toLocaleString('sv').slice(0, 16)}`).join('\n') || 'Nothing.'; },
@@ -1532,28 +1560,28 @@ async function remote() {
       }, { signal: stop.signal });
       say(end || 'Done.', '.end'); if (OWN) Host.tell('Trine is done', end); if (document.hidden) A?.tell?.('Your computer is done', end);
     } catch (e) { say(e.name === 'AbortError' ? 'Stopped' : e.message, e.name === 'AbortError' ? '.quiet' : '.bad'); if (document.hidden && e.name !== 'AbortError') A?.tell?.('The task on your computer stopped', e.message); }
-    islandNo(); r.task = null; tip.hidden = true; A?.hold?.(false); look(false);
+    islandNo(); r.task = null; tip.hidden = !r.mine; tip.lastChild.textContent = ''; A?.hold?.(false); look(false);
   }
   r.start = start;
   if (OWN) {
     r.end = (e => () => { e(); if (!S.link.control) Host.pc('off').catch(() => {}); else controlServe(); })(r.end);
-    try { r.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; screenBtn.hidden = r.screens < 2; } catch (e) { return view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message))); }
+    try { r.screens = +await (await Host.pc('on')).text() || 1; r.n %= r.screens; drawTabs(); } catch (e) { return view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message))); }
     say('Tell the AI what to do. It moves your mouse and types, and asks before it sends, buys, deletes or installs something. Press Stop here to end it.', '.quiet'); goal.focus(); return peek();
   }
   const lost = e => { status.pc = { bad: true, text: e.message }; };
-  try { r.screens = (await pcCall('on').catch(() => pcCall('on'))).screens || 1; r.n %= r.screens; screenBtn.hidden = r.screens < 2; if (status.pc?.bad) delete status.pc; } catch (e) { if (R !== r) return; lost(e); view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
-  takeFiles(); if (!S.pcHint) { S.pcHint = true; saveS(); say('Tap to click, hold for a right click, slide to scroll, and use two fingers to zoom.', '.quiet'); }
+  try { r.screens = (await pcCall('on').catch(() => pcCall('on'))).screens || 1; r.n %= r.screens; drawTabs(); state.textContent = 'Connected'; if (status.pc?.bad) delete status.pc; } catch (e) { if (R !== r) return; lost(e); state.textContent = 'Not connected'; view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); return; }
+  takeFiles(); A?.awake?.(true); let touched = Date.now(); box.addEventListener('pointerdown', () => { touched = Date.now(); A?.awake?.(true); }, { passive: true }); const back = el('div.lost', {}, el('span.spin', { 'aria-hidden': 'true' }), 'Connecting again');
   /* New pictures as fast as they come while something happens, and one a second when the screen rests. */
   let quiet = 0;
   while (R === r) {
-    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; r.fail = 0; } catch (e) { if (R !== r) break; if (++r.fail > 2) { lost(e); view.replaceChildren(el('div.empty', {}, icon('pc'), el('p', {}, e.message), btn('Try again', () => { closeRemote(); remote(); }, '.main'))); break; } quiet = 5; }
+    if (!document.hidden) try { const was = r.tag, z = Math.min(1920, Math.round(Math.max(1280, view.clientWidth * devicePixelRatio * r.zoom) / 160) * 160); show(await pcCall('screen', { n: r.n, w: r.task ? 1280 : z, q: .6, have: r.tag, bare: r.task || r.mine ? 1 : 0 }, r.stop.signal)); quiet = r.tag === was && !r.soon ? quiet + 1 : 0; r.soon = 0; if (r.fail) { back.remove(); state.textContent = 'Connected'; delete status.pc; } r.fail = 0; if (!r.task && Date.now() - touched > 3e5) A?.awake?.(false); } catch (e) { if (R !== r) break; r.tag = ''; if (++r.fail > 1) { lost(e); state.textContent = r.fail > 6 ? e.message : 'Connecting again'; if (!back.isConnected) view.append(back); } quiet = Math.min(8, 3 + r.fail); }
     await new Promise(k => { const t = setTimeout(k, document.hidden ? 1500 : low() ? 1500 : quiet > 6 ? 1000 : quiet > 2 ? 350 : r.task ? 160 : 60); r.wake = () => { clearTimeout(t); k(); }; });
   }
 }
 /** An action in words, for the question before each step. */
 const plain = a => { const [h, t] = a.split('\n'), w = h.split(' '); return w[0] === 'type' ? `Type: ${a.slice(a.indexOf('\n') + 1).slice(0, 300)}` : w[0] === 'key' ? `Press ${w[2]}` : w[0] === 'click' ? `${w[4] === 'right' ? 'Right click' : w[5] === '2' ? 'Double click' : 'Click'} where the picture shows` : w[0] === 'scroll' ? 'Scroll' : 'Drag'; };
 function closeRemote() {
-  if (!R) return false; const r = R; const go = () => { R = null; r.task?.abort(); r.stop.abort(); r.wake?.(); r.end(); r.box.remove(); document.body.classList.remove('remote-open'); };
+  if (!R) return false; const r = R; const go = () => { R = null; A?.awake?.(false); r.task?.abort(); r.stop.abort(); r.wake?.(); r.end(); r.box.remove(); document.body.classList.remove('remote-open'); };
   if (r.task) islandLocal('Stop the task?', 'The AI is still working on your computer.', 'pc', go); else go(); return true;
 }
 const PIECE = 524288;

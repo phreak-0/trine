@@ -720,7 +720,19 @@ fn link_call(s: &Arc<State>, ip: IpAddr) {
         phones.push(ip);
         let s = s.clone();
         thread::spawn(move || {
-            while link_wait(&s, ip) {}
+            // A phone in use can be away for a moment, for example while its Wi-Fi changes.
+            let mut missed = 0;
+            while s.link.on.load(Ordering::SeqCst) {
+                if link_wait(&s, ip) {
+                    missed = 0;
+                    continue;
+                }
+                missed += 1;
+                if missed > 12 || s.link.used.lock().unwrap().is_none_or(|t| t.elapsed() > Duration::from_secs(40)) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(400));
+            }
             let mut p = s.link.phones.lock().unwrap();
             if let Some(i) = p.iter().position(|p| *p == ip) {
                 p.swap_remove(i);

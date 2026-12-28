@@ -80,7 +80,16 @@ func linkCall(ip string) {
 	for link.phones[ip] < 2 {
 		link.phones[ip]++
 		go func() {
-			for linkWait(ip) {
+			// A phone in use can be away for a moment, for example while its Wi-Fi changes.
+			for missed := 0; missed <= 12 && link.on.Load(); {
+				if linkWait(ip) {
+					missed = 0
+					continue
+				}
+				if missed++; time.Since(time.Unix(usedAt.Load(), 0)) > 40*time.Second {
+					break
+				}
+				time.Sleep(400 * time.Millisecond)
 			}
 			link.mu.Lock()
 			defer link.mu.Unlock()

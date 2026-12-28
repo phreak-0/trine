@@ -96,6 +96,7 @@ public class MainActivity extends Activity {
     private Helpers helpers;
     private volatile int working;
     private boolean held;
+    private android.net.wifi.WifiManager.WifiLock wifi;
     /** Files that are coming in from the computer: name, place and stream. */
     private final Map<String, Object[]> arriving = new ConcurrentHashMap<>();
     private boolean keyboardMoving;
@@ -928,6 +929,25 @@ public class MainActivity extends Activity {
             keep(on ? 1 : -1);
         }
 
+        /** The screen and the Wi-Fi stay awake while the user looks at the computer. */
+        @JavascriptInterface
+        public void awake(final boolean on) {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (on) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                try {
+                    if (wifi == null) {
+                        wifi = ((android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(Build.VERSION.SDK_INT >= 29 ? 4 : 3, "Trine");
+                        wifi.setReferenceCounted(false);
+                    }
+                    if (on) wifi.acquire();
+                    else wifi.release();
+                } catch (RuntimeException ignored) {
+                    // Only a help. Without it the Wi-Fi saves power as usual.
+                }
+            } });
+        }
+
         /** A file from the linked computer, in pieces. It lands in Downloads, or in Trine's own folder on old phones without storage access. */
         @JavascriptInterface
         public String fileStart(String name) {
@@ -1074,7 +1094,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 4.4, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 4.5, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 
@@ -1574,6 +1594,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         super.onStop();
         pool.execute(new Runnable() { @Override public void run() { link.close(); } });
+        if (wifi != null && wifi.isHeld()) wifi.release();
         if (!checking) leftAt = android.os.SystemClock.elapsedRealtime();
     }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.5 (27 December 2026)
+- Several monitors: the AI knows every screen, sees when something opens on another one, and goes there. It works on Hyprland and Sway, on X11 and on Windows
+- The AI waits for programs that take a while to open, and no longer says that something is done without having seen it
+- New computer tab on the phone: a button for each screen, a touchpad with tap, right click and scroll, and the name and state of the computer
+- A lost connection comes back by itself, and the phone stays awake while you look at the computer
+
 ## 4.4 (27 December 2026)
 - The phone reaches your computer after you close the window. Trine rests in the background and wakes only when the phone asks. You can switch that off under Settings, Your phone
 - The picture of the screen stays quick when Trine is behind other windows or on another workspace

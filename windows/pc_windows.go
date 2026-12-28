@@ -4,6 +4,8 @@ import (
 	"errors"
 	"math"
 	"runtime"
+	"slices"
+	"sync"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -17,24 +19,67 @@ var (
 	sendInput     = user32.NewProc("SendInput")
 )
 
-func canControl() error {
+type rect struct{ left, top, right, bottom int32 }
+
+// The list is made anew each time, because monitors come and go. The main one is first.
+var (
+	screensMu   sync.Mutex
+	screensNow  []rect
+	screensCall = syscall.NewCallback(func(monitor, dc, r, data uintptr) uintptr {
+		screensNow = append(screensNow, **(**rect)(unsafe.Pointer(&r)))
+		return 1
+	})
+)
+
+func monitors() []rect {
+	screensMu.Lock()
+	defer screensMu.Unlock()
+	screensNow = nil
+	user32.NewProc("EnumDisplayMonitors").Call(0, 0, screensCall, 0)
+	list := slices.Clone(screensNow)
+	slices.SortStableFunc(list, func(a, b rect) int {
+		first := func(r rect) int {
+			if r.left == 0 && r.top == 0 {
+				return 0
+			}
+			return 1
+		}
+		return first(a) - first(b)
+	})
+	if len(list) == 0 {
+		w, _, _ := metrics.Call(0)
+		h, _, _ := metrics.Call(1)
+		list = []rect{{0, 0, int32(w), int32(h)}}
+	}
+	return list
+}
+
+func monitor(n int) rect {
+	l := monitors()
+	if n < 0 || n >= len(l) {
+		n = 0
+	}
+	return l[n]
+}
+
+func canControl() (int, error) {
 	// Real pixels, also when Windows makes everything bigger.
 	if p := user32.NewProc("SetProcessDpiAwarenessContext"); p.Find() == nil {
 		p.Call(^uintptr(3)) // per monitor, version 2
 	} else {
 		user32.NewProc("SetProcessDPIAware").Call()
 	}
-	_, err := screenshot(true)
-	return err
+	_, err := screenshot(0, true)
+	return len(monitors()), err
 }
 
 // bare leaves the mouse out, for when the phone draws it.
-func screenshot(bare bool) ([]byte, error) {
+func screenshot(n int, bare bool) ([]byte, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	failed := errors.New("The screen could not be read. Is the computer locked?")
-	w, _, _ := metrics.Call(0)
-	h, _, _ := metrics.Call(1)
+	m := monitor(n)
+	w, h := uintptr(m.right-m.left), uintptr(m.bottom-m.top)
 	screen, _, _ := user32.NewProc("GetDC").Call(0)
 	if screen == 0 || w == 0 || h == 0 {
 		return nil, failed
@@ -45,7 +90,7 @@ func screenshot(bare bool) ([]byte, error) {
 	picture, _, _ := gdi32.NewProc("CreateCompatibleBitmap").Call(screen, w, h)
 	defer gdi32.NewProc("DeleteObject").Call(picture)
 	before, _, _ := gdi32.NewProc("SelectObject").Call(dc, picture)
-	ok, _, _ := gdi32.NewProc("BitBlt").Call(dc, 0, 0, w, h, screen, 0, 0, 0x00CC0020|0x40000000)
+	ok, _, _ := gdi32.NewProc("BitBlt").Call(dc, 0, 0, w, h, screen, uintptr(m.left), uintptr(m.top), 0x00CC0020|0x40000000)
 	if ok == 0 {
 		gdi32.NewProc("SelectObject").Call(dc, before)
 		return nil, failed
@@ -57,7 +102,7 @@ func screenshot(bare bool) ([]byte, error) {
 	}
 	c.size = uint32(unsafe.Sizeof(c))
 	if ok, _, _ := user32.NewProc("GetCursorInfo").Call(uintptr(unsafe.Pointer(&c))); !bare && ok != 0 && c.flags&1 != 0 {
-		user32.NewProc("DrawIconEx").Call(dc, uintptr(c.x), uintptr(c.y), c.cursor, 0, 0, 0, 0, 3)
+		user32.NewProc("DrawIconEx").Call(dc, uintptr(c.x-m.left), uintptr(c.y-m.top), c.cursor, 0, 0, 0, 0, 3)
 	}
 	gdi32.NewProc("SelectObject").Call(dc, before)
 	info := struct {
@@ -68,8 +113,8 @@ func screenshot(bare bool) ([]byte, error) {
 		colors        [3]uint32
 	}{size: 40, width: int32(w), height: -int32(h), planes: 1, bits: 32}
 	pixels := make([]byte, w*h*4)
-	n, _, _ := gdi32.NewProc("GetDIBits").Call(dc, picture, 0, h, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), 0)
-	if n == 0 {
+	lines, _, _ := gdi32.NewProc("GetDIBits").Call(dc, picture, 0, h, uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&info)), 0)
+	if lines == 0 {
 		return nil, failed
 	}
 	return bmp(int(w), int(h), pixels), nil
@@ -103,8 +148,17 @@ func send(p unsafe.Pointer) error {
 	return nil
 }
 
-func mouse(flags uint32, data int32, x, y float64) error {
-	i := mouseInput{dx: int32(x * 65535), dy: int32(y * 65535), data: uint32(data), flags: flags}
+func mouse(flags uint32, data int32) error {
+	i := mouseInput{data: uint32(data), flags: flags}
+	return send(unsafe.Pointer(&i))
+}
+
+// move takes parts of one monitor. Windows wants parts of the area that all of them form together.
+func move(m rect, x, y float64) error {
+	at := func(n uintptr) float64 { v, _, _ := metrics.Call(n); return float64(int32(v)) }
+	left, top, w, h := at(76), at(77), at(78), at(79)
+	px, py := float64(m.left)+x*float64(m.right-m.left-1), float64(m.top)+y*float64(m.bottom-m.top-1)
+	i := mouseInput{dx: int32(math.Ceil((px - left) * 65536 / w)), dy: int32(math.Ceil((py - top) * 65536 / h)), flags: 0xC001}
 	return send(unsafe.Pointer(&i))
 }
 
@@ -119,12 +173,12 @@ func press(code uint16, up bool) error {
 	return send(unsafe.Pointer(&i))
 }
 
-const moveTo = 0x8001
-
 func act(a action) error {
 	pause := func(ms int) { time.Sleep(time.Duration(ms) * time.Millisecond) }
+	var m rect
 	if a.kind != "type" && a.kind != "key" {
-		if err := mouse(moveTo, 0, a.x, a.y); err != nil {
+		m = monitor(a.screen)
+		if err := move(m, a.x, a.y); err != nil {
 			return err
 		}
 		pause(20)
@@ -133,39 +187,39 @@ func act(a action) error {
 	case "click":
 		down := map[string]uint32{"left": 2, "right": 8, "middle": 32}[a.button]
 		for range a.times {
-			if err := mouse(down, 0, 0, 0); err != nil {
+			if err := mouse(down, 0); err != nil {
 				return err
 			}
 			pause(20)
-			mouse(down*2, 0, 0, 0)
+			mouse(down*2, 0)
 			pause(40)
 		}
 	case "glide":
 		n := max(1, a.times/12)
 		for i := 1; i <= n; i++ {
 			k := 1 - math.Pow(1-float64(i)/float64(n), 3)
-			if err := mouse(moveTo, 0, a.x+(a.toX-a.x)*k, a.y+(a.toY-a.y)*k); err != nil {
+			if err := move(m, a.x+(a.toX-a.x)*k, a.y+(a.toY-a.y)*k); err != nil {
 				return err
 			}
 			pause(12)
 		}
 	case "drag":
-		if err := mouse(2, 0, 0, 0); err != nil {
+		if err := mouse(2, 0); err != nil {
 			return err
 		}
 		for i := 1; i <= 16; i++ {
 			k := float64(i) / 16
-			mouse(moveTo, 0, a.x+(a.toX-a.x)*k, a.y+(a.toY-a.y)*k)
+			move(m, a.x+(a.toX-a.x)*k, a.y+(a.toY-a.y)*k)
 			pause(16)
 		}
-		return mouse(4, 0, 0, 0)
+		return mouse(4, 0)
 	case "scroll":
 		step := int32(-120)
 		if a.times < 0 {
 			step, a.times = 120, -a.times
 		}
 		for range a.times {
-			if err := mouse(0x800, step, 0, 0); err != nil {
+			if err := mouse(0x800, step); err != nil {
 				return err
 			}
 			pause(10)

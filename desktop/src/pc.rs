@@ -157,16 +157,16 @@ pub fn check() -> Res<usize> {
             Err(NONE.into())
         };
     }
-    X::open().map(|_| 1)
+    X::open().map(|x| x.screens.len())
 }
 
 /// `bare` leaves the mouse out, for when the phone draws it.
 pub fn shot(screen: usize, bare: bool) -> Res<Shot> {
-    if wayland() { Way::open()?.shot(screen, bare) } else { X::open()?.shot() }
+    if wayland() { Way::open()?.shot(screen, bare) } else { X::open()?.on(screen).shot() }
 }
 
 pub fn act(screen: usize, a: &Act) -> Res<()> {
-    if wayland() { Way::open()?.act(screen, a) } else { X::open()?.act(a) }
+    if wayland() { Way::open()?.act(screen, a) } else { X::open()?.on(screen).act(a) }
 }
 
 fn wayland() -> bool {
@@ -643,11 +643,22 @@ struct XImage {
 
 type Dpy = *mut c_void;
 
+#[repr(C)]
+struct Monitor {
+    number: c_int,
+    x: i16,
+    y: i16,
+    width: i16,
+    height: i16,
+}
+
 /// The few functions of libX11 and libXtst that are needed, loaded only when used.
 struct X {
     d: Dpy,
     root: c_ulong,
-    size: (c_int, c_int),
+    /// Where each screen is: left, top, width, height.
+    screens: Vec<[c_int; 4]>,
+    now: [c_int; 4],
     close: unsafe extern "C" fn(Dpy) -> c_int,
     get_image: unsafe extern "C" fn(Dpy, c_ulong, c_int, c_int, c_uint, c_uint, c_ulong, c_int) -> *mut XImage,
     destroy_image: unsafe extern "C" fn(*mut XImage) -> c_int,
@@ -698,7 +709,7 @@ impl X {
             let width: unsafe extern "C" fn(Dpy, c_int) -> c_int = f!(x, c"XDisplayWidth");
             let height: unsafe extern "C" fn(Dpy, c_int) -> c_int = f!(x, c"XDisplayHeight");
             let mut it = X {
-                d: null_mut(), root: 0, size: (0, 0),
+                d: null_mut(), root: 0, screens: Vec::new(), now: [0; 4],
                 close: f!(x, c"XCloseDisplay"), get_image: f!(x, c"XGetImage"), destroy_image: f!(x, c"XDestroyImage"), sync: f!(x, c"XSync"),
                 symbol: f!(x, c"XStringToKeysym"), code: f!(x, c"XKeysymToKeycode"), symbol_of: f!(x, c"XkbKeycodeToKeysym"), map: f!(x, c"XChangeKeyboardMapping"),
                 motion: f!(t, c"XTestFakeMotionEvent"), button: f!(t, c"XTestFakeButtonEvent"), key: f!(t, c"XTestFakeKeyEvent"),
@@ -711,16 +722,46 @@ impl X {
             }
             it.d = d;
             it.root = root(d);
-            it.size = (width(d, number(d)), height(d, number(d)));
+            it.now = [0, 0, width(d, number(d)), height(d, number(d))];
+            // Several monitors form one big picture here. This library knows where each one is.
+            let m = dlopen(c"libXinerama.so.1".as_ptr(), 2);
+            if !m.is_null() {
+                let ask = dlsym(m, c"XineramaQueryScreens".as_ptr());
+                if !ask.is_null() {
+                    let ask: unsafe extern "C" fn(Dpy, *mut c_int) -> *const Monitor = std::mem::transmute(ask);
+                    let free: unsafe extern "C" fn(*const Monitor) -> c_int = f!(x, c"XFree");
+                    let mut n = 0;
+                    let list = ask(d, &mut n);
+                    if !list.is_null() {
+                        for i in std::slice::from_raw_parts(list, n.max(0) as usize) {
+                            let r = [i.x as c_int, i.y as c_int, i.width as c_int, i.height as c_int];
+                            // Two monitors with the same picture count as one.
+                            if r[2] > 0 && r[3] > 0 && !it.screens.contains(&r) {
+                                it.screens.push(r);
+                            }
+                        }
+                        free(list);
+                    }
+                }
+            }
+            if it.screens.is_empty() {
+                it.screens.push(it.now);
+            }
+            it.now = it.screens[0];
             Ok(it)
         }
     }
 
+    fn on(mut self, screen: usize) -> X {
+        self.now = *self.screens.get(screen).unwrap_or(&self.screens[0]);
+        self
+    }
+
     fn shot(&self) -> Res<Shot> {
-        let (w, h) = self.size;
+        let [left, top, w, h] = self.now;
         // SAFETY: the picture is checked before it is read, and only its own rows are read.
         unsafe {
-            let i = (self.get_image)(self.d, self.root, 0, 0, w as c_uint, h as c_uint, !0, 2);
+            let i = (self.get_image)(self.d, self.root, left, top, w as c_uint, h as c_uint, !0, 2);
             if i.is_null() {
                 return Err("The screen could not be read.".into());
             }
@@ -744,9 +785,9 @@ impl X {
     }
 
     fn go(&self, x: f64, y: f64) {
-        let (w, h) = self.size;
+        let [left, top, w, h] = self.now;
         // SAFETY: as above, for this and the calls below.
-        unsafe { (self.motion)(self.d, -1, (x * (w - 1) as f64) as c_int, (y * (h - 1) as f64) as c_int, 0) };
+        unsafe { (self.motion)(self.d, -1, left + (x * (w - 1) as f64) as c_int, top + (y * (h - 1) as f64) as c_int, 0) };
     }
 
     fn click(&self, b: u32, times: u32) {
