@@ -1112,6 +1112,77 @@ pub fn skill(home: &Path, name: &str) -> Res<Vec<u8>> {
     Ok(b)
 }
 
+/// Where Claude Code and Codex keep their sessions on this computer.
+fn talk_dirs(home: &Path) -> [(&'static str, PathBuf); 2] {
+    let at = |v: &str, d: &str| std::env::var_os(v).filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| home.join(d));
+    [("claude", at("CLAUDE_CONFIG_DIR", ".claude").join("projects")), ("codex", at("CODEX_HOME", ".codex").join("sessions"))]
+}
+
+/// One line for each session, newest first: size, time and name.
+#[allow(dead_code)]
+pub fn talks(home: &Path) -> String {
+    fn walk(dir: &Path, name: String, deep: u32, l: &mut Vec<(u128, u64, String)>) {
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let (Ok(t), n) = (e.file_type(), e.file_name().to_string_lossy().to_string()) else { continue };
+            if n.contains('\n') || n.starts_with("agent-") {
+                continue;
+            }
+            let full = format!("{name}/{n}");
+            if t.is_dir() && deep > 0 {
+                walk(&e.path(), full, deep - 1, l);
+            } else if t.is_file() && deep == 0 && (n.ends_with(".jsonl") || n.ends_with(".jsonl.zst")) {
+                let Ok(m) = e.metadata() else { continue };
+                l.push((m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis()), m.len(), full));
+            }
+        }
+    }
+    let mut l = Vec::new();
+    for (name, dir) in talk_dirs(home) {
+        // projects/<folder>/<session> and sessions/<year>/<month>/<day>/<session>
+        walk(&dir, name.into(), if name == "claude" { 1 } else { 3 }, &mut l);
+    }
+    l.sort_by(|a, b| b.cmp(a));
+    l.iter().take(2000).map(|(at, size, name)| format!("{size} {at} {name}\n")).collect()
+}
+
+/// One session, without the lines that only hold what a tool read or wrote. "names" gives the titles of Codex.
+#[allow(dead_code)]
+pub fn talk(home: &Path, name: &str) -> Res<Vec<u8>> {
+    let dirs = talk_dirs(home);
+    let path = if name == "names" {
+        dirs[1].1.with_file_name("session_index.jsonl")
+    } else {
+        let (kind, rest) = name.split_once('/').ok_or("bad name")?;
+        let rest = Path::new(rest);
+        if !(name.ends_with(".jsonl") || name.ends_with(".jsonl.zst")) || rest.components().any(|c| !matches!(c, Component::Normal(_))) {
+            return Err("bad name".into());
+        }
+        dirs.iter().find(|d| d.0 == kind).ok_or("bad name")?.1.join(rest)
+    };
+    let f = File::open(path).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    if name.ends_with(".zst") {
+        f.take(40_000_000).read_to_end(&mut out).map_err(|e| e.to_string())?;
+        return Ok(out);
+    }
+    let mut lines = std::io::BufReader::with_capacity(1 << 16, f);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if std::io::BufRead::read_until(&mut lines, b'\n', &mut line).map_err(|e| e.to_string())? == 0 || out.len() > 40_000_000 {
+            return Ok(out);
+        }
+        if keep_line(&line) {
+            out.extend_from_slice(&line);
+        }
+    }
+}
+
+fn keep_line(l: &[u8]) -> bool {
+    let has = |t: &str| l.windows(t.len()).any(|w| w == t.as_bytes());
+    l.len() < 400_000 && !has("\"type\":\"tool_result\"") && !has("\"isSidechain\":true") && !has("\"type\":\"function_call") && !has("\"type\":\"file-history-snapshot\"")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1121,6 +1192,24 @@ mod tests {
         let t = "Monitor DP-1 (ID 0):\n\t2560x1440@143.9 at 0x0\n\tfocused: no\n\nMonitor HDMI-A-1 (ID 1):\n\t1920x1080 at 2560x0\n\tactive workspace: 2 (2)\n\tfocused: yes\n";
         assert_eq!(focused(t), Some("HDMI-A-1"));
         assert_eq!(focused("unknown request"), None);
+    }
+
+    #[test]
+    fn sessions_of_other_tools() {
+        let home = std::env::temp_dir().join(format!("trine-talks-{}", std::process::id()));
+        for (n, t) in [(".claude/projects/-home-a/one.jsonl", "{\"type\":\"user\"}\n{\"type\":\"tool_result\"}\n{\"type\":\"assistant\"}"), (".claude/projects/-home-a/agent-x.jsonl", "x"), (".claude/projects/-home-a/one/subagents/two.jsonl", "x"), (".codex/sessions/2026/12/29/rollout-1.jsonl", "y"), (".codex/session_index.jsonl", "n"), (".claude/secret.jsonl", "s")] {
+            fs::create_dir_all(home.join(n).parent().unwrap()).unwrap();
+            fs::write(home.join(n), t).unwrap();
+        }
+        let l = talks(&home);
+        assert_eq!(l.lines().count(), 2, "{l}");
+        assert!(l.contains(" claude/-home-a/one.jsonl\n") && l.contains(" codex/2026/12/29/rollout-1.jsonl\n"));
+        assert_eq!(talk(&home, "claude/-home-a/one.jsonl").unwrap(), b"{\"type\":\"user\"}\n{\"type\":\"assistant\"}");
+        assert_eq!(talk(&home, "names").unwrap(), b"n");
+        for bad in ["claude/../secret.jsonl", "claude//etc/x.jsonl", "other/one.jsonl", "claude/-home-a/one", "one.jsonl", ""] {
+            assert!(talk(&home, bad).is_err(), "{bad}");
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

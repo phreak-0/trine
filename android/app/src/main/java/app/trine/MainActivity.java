@@ -1099,7 +1099,7 @@ public class MainActivity extends Activity {
             } catch (IOException | RuntimeException ignored) {
                 // Only information.
             }
-            if (s.length() > 0) s.append("\nTrine 5.1, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
+            if (s.length() > 0) s.append("\nTrine 5.2, Android ").append(Build.VERSION.RELEASE).append(", ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL);
             return s.toString();
         }
 

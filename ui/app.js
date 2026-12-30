@@ -934,6 +934,7 @@ const VIEWS = {
       group(card('claude', 'Claude', 'https://claude.ai/settings', 'Press Privacy, then Export data', 'Claude emails you a link.'),
         card('chatgpt', 'ChatGPT', 'https://chatgpt.com/#settings/DataControls', 'Press Export data, then Confirm', 'ChatGPT sends you a link, which can take days.'),
         card('gemini', 'Gemini', 'https://takeout.google.com/settings/takeout/custom/my_activity', 'Choose only Gemini Apps, then create the export', 'Google emails you a link.')),
+      Host.talks ? el('h3', {}, 'Claude Code and Codex') : null, Host.talks ? group(line('Add these chats by themselves', 'Trine looks in their folders on this computer, at the start and while it is open. Only what you and the AI wrote, not the files they worked on', toggle('Claude Code and Codex chats', S.talks === true, v => { S.talks = v; saveS(); redraw(); if (v) takeTalks(true); })), S.talks && status.talks ? line(status.talks.busy ? 'Working' : status.talks.bad ? 'That did not work' : `${num(n('claude-code'))} from Claude Code, ${num(n('codex'))} from Codex`, status.talks.text) : null) : null,
       el('h3', {}, 'When the file is on this device'),
       phone ? el('p', {}, 'Trine finds it in your Downloads by itself. You can also share the file to Trine from any app.') : el('p', {}, 'Choose the files, or drop them on this window.'),
       el('div.row-btns', {}, phone ? btn('Look in Downloads', () => { status.import = { text: 'Looking…' }; redraw(); A.findExports(true); }, '.main') : null, btn(status.import?.busy ? 'Reading…' : 'Choose files', () => pickFiles(l => bringIn(l, redraw), '.zip,.json,.html,application/zip,application/json,text/html'), phone ? '' : '.main')),
@@ -1330,26 +1331,61 @@ const saver = window.batteryChanged = () => { const on = !!window.TrineAndroid?.
 window.appResumed = () => { saver(); handServe(); drawPill(); takeFiles(); localRedraw(); if (chat && running.has(chat.id)) running.get(chat.id).show?.(); if (Object.keys(S.asked).length) A?.findExports?.(false); };
 
 /* ------------------------------------------------------------ import and backup */
+/* Claude Code and Codex keep their sessions on this computer. With the user's yes they arrive here by themselves. */
+let talksBusy = false, talksAt = 0;
+async function takeTalks(asked) {
+  if (!Host.talks || Host.back || talksBusy || !S.met || S.talks === false || !asked && Date.now() - talksAt < 45000) return; talksBusy = true; talksAt = Date.now();
+  const redraw = () => { if (pane === 'history') drawPane(); };
+  try {
+    const { skip, files: l } = await Host.talks.list();
+    if (S.talks === undefined) {
+      if (!l.length || islandOn || R || T || $('#layer').firstChild || document.hidden) return; const c = l.filter(f => f.name.startsWith('claude/')).length, who = !c ? 'Codex' : c === l.length ? 'Claude Code' : 'Claude Code and Codex';
+      islandLocal(`Add your ${who} chats?`, `Up to ${num(l.length)} on this computer. New ones then arrive by themselves. Like all chats here, they can become part of what Trine sends to the AI you ask.`, 'chats', () => { S.talks = true; saveS(); talksAt = 0; setTimeout(() => takeTalks(true)); }, false, () => { S.talks = false; saveS(); }, 60); return;
+    }
+    const seen = await load('talks', {}), fresh = l.filter(f => seen[f.name] !== `${f.size} ${f.at}`); if (!fresh.length) { status.talks = { text: 'Up to date.' }; if (asked) redraw(); return; }
+    let names = {}; if (fresh.some(f => f.name.startsWith('codex/'))) try { for (const x of (await (await Host.talks.read('names')).text()).split('\n')) if (x) { const o = JSON.parse(x); names[o.id] = o.thread_name; } } catch {}
+    let n = 0, packed = 0, sum = 0;
+    // A few at a time, so that the app stays smooth.
+    for (let i = 0; i < fresh.length && S.talks; i += 8) {
+      const chats = []; for (const f of fresh.slice(i, i + 8)) {
+        try { let b = await Host.talks.read(f.name); if (f.name.endsWith('.zst')) { try { b = await new Response(b.stream().pipeThrough(new DecompressionStream('zstd'))).blob(); } catch { packed++; seen[f.name] = `${f.size} ${f.at}`; continue; } } const c = importTalk(f.name, await b.text(), { skip, names }); if (c) chats.push(c); seen[f.name] = `${f.size} ${f.at}`; } catch {}
+      }
+      // A chat that the user deleted here stays deleted.
+      const left = []; for (const c of chats) if (!gone[await keyId(c.key)]) left.push(c); sum += (await keepChats(left)).added;
+      n += 8; status.talks = { busy: true, text: `Reading ${num(Math.min(n, fresh.length))} of ${num(fresh.length)}` }; if (asked || !(n % 40)) redraw(); await new Promise(r => setTimeout(r));
+    }
+    const there = new Set(l.map(f => f.name)); for (const k in seen) if (!there.has(k)) delete seen[k]; save('talks', () => seen);
+    status.talks = { text: `${sum ? `${num(sum)} ${sum === 1 ? 'chat' : 'chats'} added or updated.` : 'Up to date.'}${packed ? ` ${num(packed)} old Codex ${packed === 1 ? 'chat is' : 'chats are'} packed in a way that this computer cannot open.` : ''}` };
+    if (sum) { save('gone', () => gone); saveIndex(); drawList(); syncSoon(); if (asked) toast(`${num(sum)} ${sum === 1 ? 'chat' : 'chats'} added`); } redraw();
+  } catch (e) { status.talks = { bad: true, text: e.message }; if (asked) redraw(); }
+  finally { talksBusy = false; }
+}
+/** Puts chats from elsewhere into the list. One that the user went on with here is not touched. */
+async function keepChats(incoming) {
+  let added = 0, same = 0;
+  const byKey = new Map(index.filter(x => x.key).map(x => [x.key, x])), ids = new Set(index.map(x => x.id));
+  for (const c of incoming) {
+    if (c.whole && ids.has(c.id)) { same++; continue; }
+    const old = c.key && byKey.get(c.key); let id = c.whole ? c.id : newId();
+    if (!/^[a-z0-9]{6,40}$/i.test(id)) id = newId();
+    if (c.key && !old) id = await keyId(c.key);
+    if (old) { const o = await getChat(old.id), size = l => l.length * 1e7 + (l.at(-1)?.text?.length || 0); if (o?.used || running.has(old.id) || size(o?.messages || []) >= size(c.messages)) { same++; continue; } id = old.id; }
+    const n = { ...c, id, at: c.at || Date.now(), title: String(c.title || 'Chat').slice(0, 120), ...(old?.pin ? { pin: old.pin } : {}) }; delete n.whole; delete n.source;
+    n.mod = Date.now(); delete gone[id]; await Host.put('chat-' + id, JSON.stringify(n)); cache.delete(id); library.add(n);
+    const fam = c.source ? [c.source] : [...new Set(n.messages.map(m => m.family).filter(Boolean))];
+    const x = { id, title: n.title, at: n.at, families: fam, key: n.key, pin: n.pin, mod: n.mod };
+    if (old) Object.assign(old, x); else { index.push(x); if (n.key) byKey.set(n.key, x); ids.add(id); } added++;
+    if (chat?.id === id) { const s = $('#scroll'), end = s.scrollHeight - s.scrollTop - s.clientHeight < 80, at = s.scrollTop; chat = await getChat(id); drawThread(); s.scrollTop = end ? 1e9 : at; }
+  }
+  return { added, same };
+}
 async function bringIn(list, redraw) {
   if (!list.length) return; status.import = { busy: true, text: 'Reading your files. Large exports can take a minute.' }; redraw();
-  let added = 0, same = 0;
   try {
     const { chats, backup: b } = await importFiles(list);
     const incoming = [...chats];
     if (b) { incoming.push(...b.chats.map(c => ({ ...c, whole: true }))); if (b.settings && !index.length && !ready().length) { S = mix(DEFAULTS, b.settings); saveS(); paint(); drawMe(); } }
-    const byKey = new Map(index.filter(x => x.key).map(x => [x.key, x])), ids = new Set(index.map(x => x.id));
-    for (const c of incoming) {
-      if (c.whole && ids.has(c.id)) { same++; continue; }
-      const old = c.key && byKey.get(c.key); let id = c.whole ? c.id : newId();
-      if (!/^[a-z0-9]{6,40}$/i.test(id)) id = newId();
-      if (c.key && !old) id = await keyId(c.key);
-      if (old) { const o = await getChat(old.id); if (o?.used || (o?.messages.length || 0) >= c.messages.length) { same++; continue; } id = old.id; }
-      const n = { ...c, id, at: c.at || Date.now(), title: String(c.title || 'Chat').slice(0, 120) }; delete n.whole; delete n.source;
-      n.mod = Date.now(); delete gone[id]; await Host.put('chat-' + id, JSON.stringify(n)); cache.delete(id); library.add(n);
-      const fam = c.source ? [c.source] : [...new Set(n.messages.map(m => m.family).filter(Boolean))];
-      const x = { id, title: n.title, at: n.at, families: fam, key: n.key, pin: n.pin, mod: n.mod };
-      if (old) Object.assign(old, x); else { index.push(x); if (n.key) byKey.set(n.key, x); ids.add(id); } added++;
-    }
+    const { added, same } = await keepChats(incoming);
     status.import = { text: added || same ? `${num(added)} ${added === 1 ? 'chat' : 'chats'} added${same ? `, ${num(same)} already here` : ''}.` : 'No chats were found in those files. For Gemini, check that the Takeout format was JSON and not HTML.' };
   } catch (e) { status.import = { text: 'Import stopped: ' + e.message }; }
   save('gone', () => gone); saveIndex(); drawList(); redraw(); syncSoon();
@@ -1433,7 +1469,7 @@ async function checkUpdate(asked) {
 }
 /** At every start, and once a day while it stays open. */
 async function updateLook() { if (S.updates === false || document.hidden || !S.met || updating) return; const n = await checkUpdate(); if (n && !R && !T && !$('#layer').firstChild) islandLocal(`Trine ${n.v} is ready`, String(n.news?.[0] || 'A new version of Trine.'), 'down', () => updateCard(true), false, null, 20, ['Later', 'Update']); }
-function updateLater() { if (Host.back) return; setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
+function updateLater() { if (Host.back) return; setTimeout(takeTalks, 6000); setInterval(() => { if (!document.hidden || S.talks) takeTalks(); }, 120000); addEventListener('focus', () => takeTalks()); setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
 async function updateCard(now) {
   if (!update) return; const n = update, kind = await Host.updateKind().catch(() => ''), f = n.files?.[kind], bar = el('div.meter', { hidden: true }, el('i')), text = el('p.quiet', {}, f ? `${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB from GitHub. Your chats and settings stay.` : 'This copy cannot replace itself. Get the new one from GitHub.'), row = el('div.row-btns');
   const stop = new AbortController(), fail = m => { text.textContent = m; bar.hidden = true; updating = null; drawUpdate(); row.replaceChildren(btn('Later', closeLayer), btn('Try again', go, '.main')); };

@@ -1,5 +1,9 @@
 # Changelog
 
+## 5.2 (29 December 2026)
+- Chats from Claude Code and Codex arrive by themselves on Windows and Linux. Trine asks once, then looks in their folders on this computer. A linked phone gets them too
+- Only what you and the AI wrote is taken, not the files that the tools read. A chat that you delete in Trine stays deleted
+
 ## 5.1 (28 December 2026)
 - Using the phone and the computer is much faster. Trine no longer waits a fixed time after each step: it goes on as soon as the screen rests
 - "Open Spotify on my PC" happens at once, without an AI. Longer tasks open their first app the same way

@@ -118,6 +118,8 @@ const Host = (() => {
     /* The screen, mouse, keyboard and files of this computer, for a linked phone. */
     async pc(what, body = '', headers = {}) { const r = await api('pc/' + what, { method: 'POST', body, headers }); if (!r.ok) throw new Error(await r.text()); return r; },
     skills: { async list() { const r = await api('skills'); return r.ok ? (await r.text()).split('\n').filter(Boolean) : []; }, async read(name) { const r = await api('skills/read', { method: 'POST', body: name }); if (!r.ok) throw new Error(await r.text()); return r.text(); } },
+    /** Sessions of Claude Code and Codex on this computer. */
+    talks: { async list() { const r = await api('talks'); if (!r.ok) throw new Error(await r.text()); const [skip, ...l] = (await r.text()).split('\n'); return { skip, files: l.map(x => /^(\d+) (\d+) (.+)$/.exec(x)).filter(Boolean).map(m => ({ size: +m[1], at: +m[2], name: m[3] })) }; }, async read(name) { const r = await api('talks/read', { method: 'POST', body: name }); if (!r.ok) throw new Error(await r.text()); return r.blob(); } },
     local: {
       async info() { const r = await api('local'); return r.ok ? r.json() : null; },
       async get(m, { signal, onEvent }) {
@@ -716,7 +718,7 @@ async function linkOpen(code, id, body, newer) {
    A small note on GitHub says what the newest version is. It counts only with
    the signature of the key that also signs the Android app, so nobody else can
    offer an update, even with access to the page. */
-const VERSION = '5.1', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const VERSION = '5.2', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
 const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function readNote(text, key = UPDATE_KEY) {
@@ -802,6 +804,31 @@ function htmlToText(html) {
   return walk(doc.body).replace(/\n{3,}/g, '\n\n').trim();
 }
 
+/** One session of Claude Code or Codex, as an ordinary chat: only what was said, not what the tools did. */
+function importTalk(name, text, { skip = '', names = {} } = {}) {
+  const claude = name.startsWith('claude/'), rows = []; for (const l of text.split('\n')) { if (l) try { rows.push(JSON.parse(l)); } catch {} }
+  const said = c => typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x => /^(?:input_|output_)?text$/.test(x?.type)).map(x => x.text).join('\n') : '';
+  const clean = t => String(t || '').replace(/<(system-reminder|local-command-[a-z]+|command-(?:name|message|args|contents)|environment_context|user_instructions|ide_[a-z_]+|task-notification)>[\s\S]*?<\/\1>/g, '').trim();
+  const messages = [], add = (role, t, at) => { t = clean(t).slice(0, 60000); if (!t || role === 'user' && /^(?:\[Request interrupted|Caveat: The messages below|# AGENTS\.md instructions)/.test(t)) return; const last = messages.at(-1); at = Date.parse(at) || last?.at || 0; if (last?.role === role) { if (last.text !== t) last.text += '\n\n' + t; last.at = at; } else messages.push({ role, text: t, at, ...(role === 'assistant' ? { by: claude ? 'Claude Code' : 'Codex', family: claude ? 'claude' : 'chatgpt' } : {}) }); };
+  let id = '', title = '', where = '';
+  if (claude) {
+    for (const o of rows) {
+      if (o.type === 'custom-title') title = o.customTitle || title; else if (o.type === 'ai-title') title ||= o.aiTitle; else if (o.type === 'summary') title ||= o.summary;
+      if (o.type !== 'user' && o.type !== 'assistant' || o.isMeta || o.isSidechain || o.isCompactSummary || o.message?.model === '<synthetic>') continue;
+      id ||= o.sessionId; where ||= o.cwd || ''; add(o.type, said(o.message?.content), o.timestamp);
+    }
+    id = /([^/]+)\.jsonl/.exec(name)?.[1] || id;
+  } else {
+    const meta = rows.find(o => o.type === 'session_meta')?.payload; if (!meta || typeof meta.source === 'object') return null; id = meta.id; where = meta.cwd || ''; title = names[id] || '';
+    // The events hold what people see. Some versions keep only the raw answers.
+    const ev = rows.filter(o => o.type === 'event_msg' && /^(?:user|agent)_message$/.test(o.payload?.type));
+    if (ev.some(o => o.payload.type === 'agent_message')) for (const o of ev) add(o.payload.type === 'user_message' ? 'user' : 'assistant', o.payload.message, o.timestamp);
+    else for (const o of rows) if (o.type === 'response_item' && o.payload?.type === 'message' && /^(?:user|assistant)$/.test(o.payload.role)) add(o.payload.role, said(o.payload.content), o.timestamp);
+  }
+  // Questions that Trine itself asked these tools are here already.
+  if (!id || skip && where.startsWith(skip) || !messages.some(m => m.role === 'assistant') || messages[0].role !== 'user') return null;
+  return { key: (claude ? 'claude-code:' : 'codex:') + id, title: (title || messages[0].text.split('\n')[0]).slice(0, 80), at: messages.at(-1).at, messages: messages.slice(-400), source: claude ? 'claude' : 'chatgpt' };
+}
 function importJson(j) {
   if (j?.trine === 1) return { backup: j };
   const list = Array.isArray(j) ? j : j?.conversations || [];
@@ -1136,4 +1163,4 @@ async function pcTask(goal, pc, { signal, most = 60, settle = 650, sleep = ms =>
   throw new Error('This took too many steps, so it stopped here.');
 }
 
-if (typeof module !== 'undefined') module.exports = { openFirst, calm, stirred, deviceIntent, deviceNamed, controlRule, controlBlock, withoutBlock, newer, readNote, VERSION, pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };
+if (typeof module !== 'undefined') module.exports = { importTalk, openFirst, calm, stirred, deviceIntent, deviceNamed, controlRule, controlBlock, withoutBlock, newer, readNote, VERSION, pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };

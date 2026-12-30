@@ -187,6 +187,11 @@ func handle(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + path {
 	case "GET skills":
 		text(w, 200, skillNames())
+	case "GET talks":
+		text(w, 200, filepath.Join(dir, "tmp", "cli")+"\n"+talkNames())
+	case "POST talks/read":
+		b, err := readTalk(string(body))
+		answer(w, b, err)
 	case "POST skills/read":
 		b, err := readSkill(string(body))
 		answer(w, b, err)

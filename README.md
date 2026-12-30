@@ -84,14 +84,13 @@ The Android signing key is not here. For your own, put it at `android/app/person
 
 </details>
 
-## Star History
+## Star history
 
-<a href="https://www.star-history.com/?type=date&repos=phreak-0%2Ftrine">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=phreak-0/trine&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=phreak-0/trine&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=phreak-0/trine&type=date&legend=top-left" />
- </picture>
+<a href="https://star-history.com/#phreak-0/trine&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=phreak-0/trine&type=Date&theme=dark">
+    <img src="https://api.star-history.com/svg?repos=phreak-0/trine&type=Date" width="600" alt="Star history of Trine">
+  </picture>
 </a>
 
 <sub>Trine is independent. It is not made or endorsed by OpenAI, Anthropic or Google.</sub>

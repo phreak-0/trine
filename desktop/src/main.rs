@@ -317,6 +317,8 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
 
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/skills") => reply(&stream, "200 OK", text, pc::skills(&home()).as_bytes()),
+        ("GET", "/api/talks") => reply(&stream, "200 OK", text, format!("{}\n{}", s.dir.join("tmp").join("cli").display(), pc::talks(&home())).as_bytes()),
+        ("POST", "/api/talks/read") => answer(&stream, pc::talk(&home(), &String::from_utf8_lossy(&req.body))),
         ("POST", "/api/skills/read") => answer(&stream, pc::skill(&home(), &String::from_utf8_lossy(&req.body))),
         ("POST", "/api/pc/on") => answer(&stream, pc::check().map(|n| {
             s.control.store(true, Ordering::SeqCst);
