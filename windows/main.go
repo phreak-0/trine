@@ -3,10 +3,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -597,6 +599,130 @@ func keepSpare(program, tier string, track bool) {
 	spare = s
 }
 
+// openTalk is a Claude that stays open for a whole task. Only its first step has to start it and to explain the task.
+type openTalk struct {
+	*spareTool
+	lines *bufio.Reader
+	next  string
+}
+
+var (
+	talkLock sync.Mutex
+	talkOpen *openTalk
+)
+
+func takeTalk() *openTalk {
+	talkLock.Lock()
+	defer talkLock.Unlock()
+	t := talkOpen
+	talkOpen = nil
+	return t
+}
+
+// talkStep is one step of a task. The body holds two lines: everything, for a Claude that starts now, and only what is new, for the open one.
+func talkStep(ctx context.Context, w http.ResponseWriter, r *http.Request, program, tier string, track bool, body string) {
+	all, news, _ := strings.Cut(body, "\n")
+	prev, t := r.Header.Get("X-Prev"), takeTalk()
+	if t != nil && (!t.end.Stop() || t.tier != tier || t.track != track || prev == "" || t.next != prev || strings.TrimSpace(news) == "") {
+		dropSpare(t.spareTool)
+		t = nil
+	}
+	for {
+		known := t != nil
+		if t == nil {
+			s := takeSpare(tier, track)
+			if s == nil {
+				keepSpare(program, tier, track)
+				s = takeSpare(tier, track)
+			}
+			if s == nil {
+				text(w, 502, "Could not start the helper program.")
+				return
+			}
+			t = &openTalk{spareTool: s, lines: bufio.NewReader(s.out)}
+		}
+		c := t.c
+		stop := context.AfterFunc(ctx, func() { kill(c) })
+		line := all
+		if known {
+			line = strings.TrimSpace(news)
+		}
+		go io.WriteString(t.in, line+"\n")
+		started := false
+		for {
+			b, err := t.lines.ReadBytes('\n')
+			if len(b) > 0 {
+				if !started {
+					started = true
+					startStream(w, 200)
+				}
+				w.Write(b)
+				http.NewResponseController(w).Flush()
+				if bytes.Contains(b, []byte(`"type":"result"`)) {
+					if !stop() {
+						break // stopped in the same moment
+					}
+					t.next = r.Header.Get("X-Live")
+					open := t
+					t.end = time.AfterFunc(2*time.Minute, func() {
+						talkLock.Lock()
+						defer talkLock.Unlock()
+						if talkOpen == open {
+							talkOpen = nil
+							dropSpare(open.spareTool)
+						}
+					})
+					talkLock.Lock()
+					old := talkOpen
+					talkOpen = t
+					talkLock.Unlock()
+					if old != nil {
+						dropSpare(old.spareTool)
+					}
+					return
+				}
+			}
+			if err != nil {
+				break
+			}
+		}
+		stop()
+		kill(t.c)
+		t.c.Wait()
+		if started {
+			return
+		}
+		if known && ctx.Err() == nil {
+			t = nil // it closed while nobody asked anything, so this step begins with a new one
+			continue
+		}
+		m := []rune(strings.TrimSpace(t.errs.String()))
+		if len(m) == 0 {
+			m = []rune("No answer was received.")
+		}
+		text(w, 502, string(m[max(0, len(m)-600):]))
+		return
+	}
+}
+
+// pictures are for ChatGPT's tool, which wants files. Each is a line like "jpg:base64" before the question.
+func pictures(body string, n int) (files []string, rest string) {
+	for i := 0; i < min(n, 6); i++ {
+		line, after, _ := strings.Cut(body, "\n")
+		kind, data, _ := strings.Cut(line, ":")
+		b, err := base64.StdEncoding.DecodeString(data)
+		if kind != "jpg" && kind != "png" || err != nil {
+			break
+		}
+		p := filepath.Join(dir, "tmp", "cli", fmt.Sprintf("p%d-%d.%s", time.Now().UnixNano(), i, kind))
+		if writePrivate(p, b) != nil {
+			break
+		}
+		files, body = append(files, p), after
+	}
+	return files, body
+}
+
 // relayCLI runs an official tool that the user installed and signed in to.
 func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 	name, program, tier := r.Header.Get("X-Cli"), "", r.Header.Get("X-Tier")
@@ -611,10 +737,18 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		}
 	case "codex":
 		effort := "medium"
-		if r.Header.Get("X-Tier") == "fast" {
+		if tier == "fast" || tier == "swift" {
 			effort = "low"
 		}
-		args = []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", `model_reasoning_summary="auto"`, "-c", `model_reasoning_effort="` + effort + `"`}
+		n, _ := strconv.Atoi(r.Header.Get("X-Images"))
+		files, rest := pictures(prompt, n)
+		input = rest
+		args = []string{"exec"}
+		for _, f := range files {
+			defer os.Remove(f)
+			args = append(args, "--image", f)
+		}
+		args = append(args, "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", `model_reasoning_summary="auto"`, "-c", `model_reasoning_effort="`+effort+`"`)
 		if m := chosen(tier); m != "" {
 			args = append(args, "-m", m)
 		}
@@ -655,6 +789,10 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 	}
 	ctx, done := job(r)
 	defer done()
+	if ready && r.Header.Get("X-Live") != "" {
+		talkStep(ctx, w, r, program, tier, track, prompt)
+		return
+	}
 	if ready {
 		s := takeSpare(tier, track)
 		if r.Header.Get("X-Next") != "" {

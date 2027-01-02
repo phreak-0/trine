@@ -12,14 +12,12 @@
 }
 html[data-mode=dark]{--fg:#ededed;--soft:#a6a6ab;--mute:#8a8a90;--shade:rgba(0,0,0,.5);--dim:rgba(12,12,13,.42);--bad:#f0787b;--good:#5cc894;--edge:rgba(255,255,255,.1);--well:color-mix(in srgb,#000 42%,var(--w0));--rim:color-mix(in srgb,var(--fg) 17%,transparent)}
 html[data-mode=light]{--lift:1.03;color-scheme:light;--fg:#171717;--soft:#525257;--mute:#6e6e74;--shade:rgba(20,20,22,.16);--dim:rgba(250,250,250,.4);--bad:#c42b30;--good:#13793f;--edge:rgba(255,255,255,.7);--well:#fff;--rim:color-mix(in srgb,var(--fg) 15%,transparent);--card:color-mix(in srgb,var(--w0) 25%,#fff);--raise:color-mix(in srgb,var(--fg) 6%,var(--w0))}
-/* Black: flat panels with hairlines, no glass. */
+/* Black: nothing but black behind glass with hairlines. */
 html[data-black]{--dim:transparent;--well:#0a0a0a;--fg:#ececea;--soft:#a8a7a2;--mute:#85847f;--card:#0c0c0d;--raise:rgba(255,255,255,.1);--press:rgba(255,255,255,.16);--faint:rgba(255,255,255,.085);--fill:rgba(255,255,255,.06);--rim:rgba(255,255,255,.12);--edge:transparent}
 html[data-black] .glass{background:color-mix(in srgb,#17181a 46%,transparent);box-shadow:inset 0 0 0 1px rgba(255,255,255,.085),inset 0 1px 0 rgba(255,255,255,.16),0 20px 50px -24px #000}
 html[data-black] .sheet.glass,html[data-black] .menu.glass{background:color-mix(in srgb,#101113 66%,transparent)}
-html[data-black] #composer.glass{background:linear-gradient(rgba(255,255,255,.075),rgba(255,255,255,.03));box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),inset 0 1.5px 1px -.5px rgba(255,255,255,.42),inset 0 -1px 1px -.5px rgba(255,255,255,.16),inset 0 0 22px rgba(255,255,255,.035),0 24px 60px -24px #000}
-/* A still, dim light behind the glass, so that there is something for it to blur. */
-html[data-black] #wall{background:radial-gradient(44vw 52vh at 4% 82%,var(--g1,#3d4043),transparent 72%),radial-gradient(40vw 46vh at 0% 22%,var(--g2,#2a2c2f),transparent 72%),radial-gradient(38vw 40vh at 62% 62%,var(--g3,#232527),transparent 74%),#000}
-html[data-glow=blue]{--g1:#2b4a5c;--g2:#232a3d;--g3:#1d2b31}html[data-glow=off]{--g1:#000;--g2:#000;--g3:#000}
+html[data-black] #composer.glass{background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),inset 0 1.5px 1px -.5px rgba(255,255,255,.42),inset 0 -1px 1px -.5px rgba(255,255,255,.16),inset 0 0 22px rgba(255,255,255,.035),0 24px 60px -24px #000}
+html[data-black] #wall{background:#000}
 html[data-black] #fade,html[data-black] #dock::before{display:none}html[data-black] #scroll{-webkit-mask:linear-gradient(transparent calc(var(--sat) + 4px),#000 calc(var(--sat) + 60px),#000 calc(100% - 26px),transparent);mask:linear-gradient(transparent calc(var(--sat) + 4px),#000 calc(var(--sat) + 60px),#000 calc(100% - 26px),transparent)}
 html[data-black] .veil:not(.clear){background:rgba(0,0,0,.28)}
 html[data-mode=light] .veil:not(.clear),html[data-mode=light] #scrim{background:rgba(20,20,22,.1)}
@@ -292,6 +290,8 @@ html[data-still] *{animation:none!important;transition:none!important}
 #island .top{display:flex;gap:12px;align-items:flex-start;padding:4px 4px 0}#island .top>i{flex:none;padding-top:2px}
 #island b{display:block;font-weight:600;line-height:22px}#island p{color:#a6a6ab;font-size:.9375rem;line-height:1.333;white-space:pre-line;overflow-wrap:anywhere;margin-top:4px}
 #island .two{display:flex;gap:8px;margin-top:16px}#island .two button{flex:1;height:48px;border-radius:14px;font-weight:600;background:#232325;color:#ededed;transition:transform .15s var(--ease)}#island .two button+button{background:#ededed;color:#000}#island .two button:active{transform:scale(.97)}
+#island .three{gap:6px;margin-top:12px}#island .three button{flex:1 1 auto;height:34px;padding:0 12px;border-radius:17px;font-size:.8125rem;white-space:nowrap}#island .three button:nth-child(2){background:#232325;color:#ededed}
+#pill{position:fixed;top:calc(var(--sat) + 10px);left:0;right:0;margin:0 auto;width:max-content;max-width:calc(100vw - 148px - var(--sal) - var(--sar));z-index:30;height:36px;display:flex;align-items:center;gap:8px;padding:0 4px 0 12px;border-radius:18px;background:#000;color:#ededed;font-size:.8125rem;font-weight:500;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 10px 30px -12px rgba(0,0,0,.7)}#pill span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#pill button{height:28px;padding:0 12px;border-radius:14px;background:#232325;color:#ededed;font-size:.8125rem;font-weight:600}#pill:has(~#island){visibility:hidden}
 #island .left{height:2px;border-radius:1px;background:#ededed;opacity:.24;margin:12px 4px 0;transform-origin:left}
 #island pre{margin-top:8px;padding:10px 12px;border-radius:12px;background:#141415;border:1px solid rgba(255,255,255,.15);font:.8438rem/1.5 ui-monospace,"Cascadia Code","Roboto Mono",Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto}
 #island .two button.bad{background:#f0787b;color:#1a0506}

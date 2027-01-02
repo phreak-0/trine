@@ -372,6 +372,11 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     private void receive(Intent i) {
         if (i == null || i.getAction() == null) return;
+        if (i.getAction().equals("app.trine.STOP_CONTROL")) {
+            i.setAction(null);
+            js("window.controlStop&&controlStop()");
+            return;
+        }
         if (Intent.ACTION_SEND.equals(i.getAction())) {
             Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
             String words = i.getStringExtra(Intent.EXTRA_TEXT);
@@ -753,6 +758,7 @@ public class MainActivity extends Activity {
         web.removeCallbacks(cool);
         web.removeCallbacks(rest);
         Keep.work(false);
+        ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(6);
         // Downloads go on without this screen.
         Downloads.detach();
         cool.run();
@@ -1255,6 +1261,39 @@ public class MainActivity extends Activity {
             } });
         }
 
+        /** While a chat controls a device, this stays in the island or the status bar, also over other apps. */
+        @JavascriptInterface
+        public void controlling(final String what) {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                if (what.isEmpty()) {
+                    m.cancel(6);
+                    return;
+                }
+                m.createNotificationChannel(new NotificationChannel("control", "Controlling a device", NotificationManager.IMPORTANCE_LOW));
+                PendingIntent open = PendingIntent.getActivity(MainActivity.this, 0, new Intent(MainActivity.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                PendingIntent stop = PendingIntent.getActivity(MainActivity.this, 6, new Intent(MainActivity.this, MainActivity.class).setAction("app.trine.STOP_CONTROL"), PendingIntent.FLAG_IMMUTABLE);
+                String more = "Tap to go back to the chat.";
+                m.notify(6, Island.dress(MainActivity.this, new Notification.Builder(MainActivity.this, "control").setSmallIcon(android.R.drawable.stat_notify_sync_noanim).setContentTitle(what).setContentText(more).setContentIntent(open)
+                        .setOngoing(true).setOnlyAlertOnce(true).addAction(new Notification.Action.Builder(null, "Stop", stop).build()), what, more, "Control", true).build());
+            } });
+        }
+
+        /** Where notifications show: "xiaomi" or "android" for an island at the top, or nothing. */
+        @JavascriptInterface
+        public String island() { return (Island.has(MainActivity.this) ? "has " : "") + Island.way(MainActivity.this); }
+
+        /** Shows one now, to see where it lands. */
+        @JavascriptInterface
+        public void islandTry() {
+            runOnUiThread(new Runnable() { @Override public void run() {
+                NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+                m.createNotificationChannel(new NotificationChannel("answers", "Finished answers", NotificationManager.IMPORTANCE_DEFAULT));
+                m.cancel(4);
+                Keep.show(m, 4, "answers", android.R.drawable.stat_notify_chat, "Trine is here", "This is where you see that an answer is ready.", "Done", PendingIntent.getActivity(MainActivity.this, 0, new Intent(MainActivity.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE));
+            } });
+        }
+
         /** Tells the user that an answer is ready, only while Trine is not on the screen. */
         @JavascriptInterface
         public void tell(final String title, final String text) {
@@ -1263,7 +1302,8 @@ public class MainActivity extends Activity {
                 NotificationManager m = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
                 m.createNotificationChannel(new NotificationChannel("answers", "Finished answers", NotificationManager.IMPORTANCE_DEFAULT));
                 PendingIntent open = PendingIntent.getActivity(MainActivity.this, 0, new Intent(MainActivity.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-                m.notify(2, new Notification.Builder(MainActivity.this, "answers").setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle(title).setContentText(guard.getBoolean("open", false) ? "Open Trine to read it" : text).setContentIntent(open).setAutoCancel(true).build());
+                m.cancel(2);
+                Keep.show(m, 2, "answers", android.R.drawable.stat_notify_chat, title, guard.getBoolean("open", false) ? "Open Trine to read it" : text, title.contains("yes or no") ? "Yes or no?" : title.contains("stopped") || title.contains("could not") ? "Stopped" : "Done", open);
             } });
         }
 

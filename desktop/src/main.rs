@@ -11,7 +11,7 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -52,6 +52,8 @@ struct State {
     link: Link,
     local: Mutex<Option<Local>>,
     local_starting: Mutex<()>,
+    /// A Claude that stays open for a whole task, with its name for the next message.
+    talk: Mutex<Option<Talk>>,
     /// The user allows a linked phone to use this computer.
     control: AtomicBool,
     /// A page without a window runs, for the phone.
@@ -124,6 +126,7 @@ fn main() {
         dir,
         jobs: Mutex::new(HashMap::new()),
         spare: Mutex::new(None),
+        talk: Mutex::new(None),
         windows: AtomicUsize::new(0),
         seen_window: AtomicBool::new(resume.is_some()),
         link: Link::default(),
@@ -330,7 +333,8 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
             reply(&stream, "200 OK", text, b"")
         }
         ("POST", path) if path.starts_with("/api/pc/") => {
-            if !s.control.load(Ordering::SeqCst) {
+            // Opening a program and running a command that the user said yes to need no look at the screen.
+            if !s.control.load(Ordering::SeqCst) && !matches!(path, "/api/pc/app" | "/api/pc/run") {
                 return reply(&stream, "403 Forbidden", text, b"Control of this computer is off.");
             }
             let body = String::from_utf8_lossy(&req.body);
@@ -342,6 +346,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
                 }
                 "where" => Ok(pc::active().map_or("-1".into(), |n| n.to_string()).into_bytes()),
                 "app" => pc::open_app(&home(), &body).map(String::into_bytes),
+                "run" => pc::run(&home(), &s.dir.join("tmp"), &body).map(String::into_bytes),
                 "act" => pc::parse(&body).and_then(|(n, a)| pc::act(n, &a)).map(|_| Vec::new()),
                 "list" => pc::list(&home(), &body).map(String::into_bytes),
                 "size" => pc::size(&home(), &body).map(String::into_bytes),
@@ -566,6 +571,178 @@ fn claude_args(cmd: &mut Command, tier: &str) {
     cmd.env_remove("ANTHROPIC_API_KEY");
 }
 
+/// Claude's app, open between the steps of a task. Only the first step has to start it and to explain the task.
+struct Talk {
+    key: String,
+    next: String,
+    child: Arc<Mutex<Child>>,
+    input: ChildStdin,
+    out: BufReader<ChildStdout>,
+    errors: Arc<Mutex<String>>,
+    at: Instant,
+}
+
+impl Talk {
+    fn new(key: String, mut child: Child) -> Talk {
+        let (input, out, mut err) = (child.stdin.take().expect("stdin"), BufReader::new(child.stdout.take().expect("stdout")), child.stderr.take().expect("stderr"));
+        let errors = Arc::new(Mutex::new(String::new()));
+        let e = errors.clone();
+        thread::spawn(move || {
+            let mut b = [0u8; 2048];
+            while let Ok(n @ 1..) = err.read(&mut b) {
+                let mut e = e.lock().unwrap();
+                if e.len() < 20_000 {
+                    e.push_str(&String::from_utf8_lossy(&b[..n]));
+                }
+            }
+        });
+        Talk { key, next: String::new(), child: Arc::new(Mutex::new(child)), input, out, errors, at: Instant::now() }
+    }
+
+    fn end(self) {
+        let mut c = self.child.lock().unwrap();
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}
+
+/// One step of a task. The body holds two lines: everything, for a Claude that starts now, and only what is new, for the open one.
+fn talk_step(mut stream: &TcpStream, s: &Arc<State>, req: &Request, program: &Path, cwd: &Path, tier: &str, track: bool) -> io::Result<()> {
+    let text = "text/plain; charset=utf-8";
+    let key = format!("{tier}{track}");
+    let cut = req.body.iter().position(|b| *b == b'\n').map_or(req.body.len(), |i| i + 1);
+    let (all, new) = req.body.split_at(cut);
+    let prev = req.header("x-prev");
+    let old = s.talk.lock().unwrap().take();
+    let mut open = match old {
+        Some(t) if t.key == key && !prev.is_empty() && t.next == prev && new.len() > 1 && matches!(t.child.lock().unwrap().try_wait(), Ok(None)) => Some(t),
+        Some(t) => {
+            t.end();
+            None
+        }
+        None => None,
+    };
+    loop {
+        let known = open.is_some();
+        let mut t = match open.take() {
+            Some(t) => t,
+            None => {
+                let ready = s.spare.lock().unwrap().take().and_then(|(k, mut c, _)| {
+                    if k == key && matches!(c.try_wait(), Ok(None)) {
+                        return Some(c);
+                    }
+                    let _ = c.kill();
+                    let _ = c.wait();
+                    None
+                });
+                let child = match ready.map_or_else(|| start_claude(program, cwd, tier, track), Ok) {
+                    Ok(c) => c,
+                    Err(e) => return reply(stream, "502 Bad Gateway", text, format!("Could not start the helper program: {e}").as_bytes()),
+                };
+                Talk::new(key.clone(), child)
+            }
+        };
+        let id = req.header("x-job").to_string();
+        if !id.is_empty() {
+            s.jobs.lock().unwrap().insert(id.clone(), t.child.clone());
+        }
+        let sent = t.input.write_all(if known { new } else { all }).and_then(|_| t.input.flush());
+        let (mut started, mut done, mut line) = (false, false, Vec::new());
+        while sent.is_ok() && !done {
+            line.clear();
+            if !matches!(t.out.read_until(b'\n', &mut line), Ok(1..)) {
+                break;
+            }
+            if !started {
+                started = true;
+                start_stream(stream, 200)?;
+            }
+            if stream.write_all(&line).and_then(|_| stream.flush()).is_err() {
+                break;
+            }
+            done = line.starts_with(b"{\"type\":\"result\"") || line.windows(15).any(|w| w == b"\"type\":\"result\"");
+        }
+        s.jobs.lock().unwrap().remove(&id);
+        if done {
+            t.next = req.header("x-live").to_string();
+            t.at = Instant::now();
+            *s.talk.lock().unwrap() = Some(t);
+            rest(s);
+            return Ok(());
+        }
+        let message = t.errors.lock().unwrap().trim().to_string();
+        t.end();
+        if started {
+            return Ok(());
+        }
+        // It closed while nobody asked anything, so this step begins with a new one.
+        if known {
+            continue;
+        }
+        thread::sleep(Duration::from_millis(30));
+        return reply(stream, "502 Bad Gateway", text, if message.is_empty() { "No answer was received.".into() } else { tail(&message, 600) }.as_bytes());
+    }
+}
+
+/// Closes the open one when nothing was asked for two minutes.
+fn rest(s: &Arc<State>) {
+    let s = s.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(121));
+        let old = s.talk.lock().unwrap().take_if(|t| t.at.elapsed() > Duration::from_secs(120));
+        if let Some(t) = old {
+            t.end();
+        }
+    });
+}
+
+fn start_claude(program: &Path, cwd: &Path, tier: &str, track: bool) -> io::Result<Child> {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(cwd);
+    if !track {
+        no_reports(&mut cmd, "claude");
+    }
+    claude_args(&mut cmd, tier);
+    cmd.args(["--input-format", "stream-json"]);
+    hide_console(&mut cmd);
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+}
+
+/// Pictures for ChatGPT's tool, which wants files. Each is a line like "jpg:base64" before the question.
+fn pictures(cwd: &Path, body: &[u8], n: usize) -> io::Result<(Vec<PathBuf>, usize)> {
+    let (mut files, mut at) = (Vec::new(), 0);
+    for i in 0..n.min(6) {
+        let end = at + body[at..].iter().position(|b| *b == b'\n').unwrap_or(0);
+        let Some(b) = body[at..end].strip_prefix(b"jpg:").or(body[at..end].strip_prefix(b"png:")) else { break };
+        let p = cwd.join(format!("p{}-{i}.{}", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos()), String::from_utf8_lossy(&body[at..at + 3])));
+        write_private(&p, &from64(b))?;
+        files.push(p);
+        at = end + 1;
+    }
+    Ok((files, at))
+}
+
+fn from64(t: &[u8]) -> Vec<u8> {
+    let (mut out, mut hold, mut bits) = (Vec::with_capacity(t.len() * 3 / 4), 0u32, 0);
+    for c in t {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        hold = hold << 6 | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((hold >> bits) as u8);
+        }
+    }
+    out
+}
+
 /// Starts a Claude that waits for its question, for up to a minute.
 fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str, track: bool) {
     let key = format!("{tier}{track}");
@@ -578,15 +755,7 @@ fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str, track: boo
         let _ = c.kill();
         let _ = c.wait();
     }
-    let mut cmd = Command::new(program);
-    cmd.current_dir(cwd);
-    if !track {
-        no_reports(&mut cmd, "claude");
-    }
-    claude_args(&mut cmd, tier);
-    cmd.args(["--input-format", "stream-json"]);
-    hide_console(&mut cmd);
-    *spare = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok().map(|c| (key, c, Instant::now()));
+    *spare = start_claude(program, cwd, tier, track).ok().map(|c| (key, c, Instant::now()));
     let s = s.clone();
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(20));
@@ -622,6 +791,9 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
         keep_spare(s, &program, &cwd, &tier, track);
         return reply(stream, "200 OK", text, b"");
     }
+    if ready && !req.header("x-live").is_empty() {
+        return talk_step(stream, s, req, &program, &cwd, &tier, track);
+    }
     if ready {
         let spare = s.spare.lock().unwrap().take();
         let child = spare.and_then(|(t, mut c, _)| {
@@ -649,7 +821,8 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
     if !track {
         no_reports(&mut cmd, name);
     }
-    let prompt = String::from_utf8_lossy(&req.body).to_string();
+    let (pics, from) = pictures(&cwd, &req.body, if name == "codex" { req.header("x-images").parse().unwrap_or(0) } else { 0 })?;
+    let prompt = String::from_utf8_lossy(&req.body[from..]).to_string();
     let mut stdin = prompt.as_bytes();
     match name {
         "claude" => {
@@ -659,8 +832,12 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
             }
         }
         "codex" => {
-            cmd.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", "model_reasoning_summary=\"auto\"", "-c",
-                if req.header("x-tier") == "fast" { "model_reasoning_effort=\"low\"" } else { "model_reasoning_effort=\"medium\"" }]);
+            cmd.arg("exec");
+            for p in &pics {
+                cmd.arg("--image").arg(p);
+            }
+            cmd.args(["--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", "model_reasoning_summary=\"auto\"", "-c",
+                if tier == "fast" || tier == "swift" { "model_reasoning_effort=\"low\"" } else { "model_reasoning_effort=\"medium\"" }]);
             if let Some(m) = chosen(&tier) {
                 cmd.args(["-m", m]);
             }
@@ -683,7 +860,11 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
             stdin = b"";
         }
     }
-    run_job(stream, s, req.header("x-job"), cmd, stdin, false)
+    let done = run_job(stream, s, req.header("x-job"), cmd, stdin, false);
+    for p in pics {
+        let _ = fs::remove_file(p);
+    }
+    done
 }
 
 /// Starts the tool's own sign-in, which opens the company's page, and waits

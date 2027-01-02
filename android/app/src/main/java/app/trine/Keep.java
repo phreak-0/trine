@@ -157,7 +157,7 @@ public class Keep extends Service {
         List<Downloads.Item> l = Downloads.all();
         if (l.isEmpty()) {
             channel("work", "Working", NotificationManager.IMPORTANCE_LOW);
-            return new Notification.Builder(app, "work").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Trine is working").setContentIntent(screen()).build();
+            return Island.dress(app, new Notification.Builder(app, "work").setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle("Trine is working").setContentIntent(screen()).setOngoing(true), "Trine is working", "It goes on while you use other apps", "Working", true).build();
         }
         channel("downloads", "Downloads", NotificationManager.IMPORTANCE_LOW);
         Downloads.Item it = l.get(0);
@@ -167,17 +167,33 @@ public class Keep extends Service {
                 .setContentText(text).setProgress(1000, total > 0 ? (int) (have * 1000 / total) : 0, total <= 0).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_PROGRESS)
                 .setContentIntent(screen()).setDeleteIntent(self(HIDE, "")).addAction(new Notification.Action.Builder(null, "Cancel", self(STOP, it.id)).build());
         if (total > 0) b.setSubText(have * 100 / total + "%");
+        Island.dress(app, b, "Downloading " + it.name, text, total > 0 ? have * 100 / total + "%" : "…", true);
         // Without this, newer Androids wait ten seconds before they show it.
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
+    }
+
+    /** One notification about something that happened. On Android 16 it sits in the status bar for a moment first. */
+    static void show(final NotificationManager m, final int id, final String channel, final int icon, final String title, final String text, String brief, final PendingIntent open) {
+        final Context c = app;
+        Notification.Builder b = plain(c, channel, icon, title, text, open);
+        m.notify(id, Island.dress(c, b, title, text, brief, false).build());
+        if (!Island.settles()) return;
+        new Handler(Looper.getMainLooper()).postDelayed(new Runnable() { @Override public void run() {
+            // Only when the user has not put it away.
+            for (android.service.notification.StatusBarNotification n : m.getActiveNotifications()) if (n.getId() == id) { m.notify(id, plain(c, channel, icon, title, text, open).build()); return; }
+        } }, 10000);
+    }
+
+    private static Notification.Builder plain(Context c, String channel, int icon, String title, String text, PendingIntent open) {
+        return new Notification.Builder(c, channel).setSmallIcon(icon).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true);
     }
 
     private static void result(String name, String problem) {
         if (onScreen) return;
         NotificationManager m = channel("finished", "Finished downloads", NotificationManager.IMPORTANCE_DEFAULT);
         String text = problem == null ? "You can use it without internet now." : problem;
-        m.notify(3, new Notification.Builder(app, "finished").setSmallIcon(problem == null ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error).setContentTitle(problem == null ? name + " is ready" : name + " was not downloaded")
-                .setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).setContentIntent(screen()).setAutoCancel(true).build());
+        show(m, 3, "finished", problem == null ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_notify_error, problem == null ? name + " is ready" : name + " was not downloaded", text, problem == null ? "Ready" : "Failed", screen());
     }
 
     @Override

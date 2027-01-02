@@ -63,6 +63,9 @@ func talkNames() string {
 
 // readTalk gives one session, without the lines that only hold what a tool read or wrote. "names" gives the titles of Codex.
 func readTalk(name string) ([]byte, error) {
+	if name == "pins" {
+		return talkPins(), nil
+	}
 	path := filepath.Join(filepath.Dir(talkDir("codex")), "session_index.jsonl")
 	if name != "names" {
 		kind, rest, _ := strings.Cut(name, "/")
@@ -93,6 +96,27 @@ func readTalk(name string) ([]byte, error) {
 		}
 	}
 	return out.Bytes(), nil
+}
+
+// talkPins gives what the Claude app noted about its own sessions, for those that mention a pin or a star. One on each line.
+func talkPins() []byte {
+	var out bytes.Buffer
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return nil
+	}
+	found, _ := filepath.Glob(filepath.Join(base, "Claude", "claude-code-sessions", "*", "*", "*.json"))
+	for _, p := range found {
+		if i, err := os.Stat(p); err != nil || i.Size() > 500000 || out.Len() > 20e6 {
+			continue
+		}
+		b, _ := os.ReadFile(p)
+		if low := bytes.ToLower(b); bytes.Contains(low, []byte("pinned")) || bytes.Contains(low, []byte("starred")) {
+			out.Write(bytes.ReplaceAll(bytes.ReplaceAll(b, []byte("\n"), []byte(" ")), []byte("\r"), []byte(" ")))
+			out.WriteByte('\n')
+		}
+	}
+	return out.Bytes()
 }
 
 func keepLine(l []byte) bool {

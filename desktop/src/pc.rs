@@ -54,6 +54,8 @@ pub enum Act {
     Scroll(f64, f64, i32),
     Type(String),
     Key(Vec<String>),
+    /// Closes the window in front, the way this desktop does it.
+    Close,
 }
 
 /// "click 0 0.5 0.25 left 2", "drag 0 x y x y", "scroll 0 x y 3", "key 0 ctrl+c", "type 0" and the text on the next lines.
@@ -81,6 +83,7 @@ pub fn parse(body: &str) -> Res<(usize, Act)> {
         "drag" => Act::Drag(at(2)?, at(3)?, at(4)?, at(5)?),
         "glide" => Act::Glide(at(2)?, at(3)?, at(4)?, at(5)?, w.get(6).and_then(|v| v.parse().ok()).unwrap_or(400u64).min(1500)),
         "scroll" => Act::Scroll(at(2)?, at(3)?, w.get(4).and_then(|v| v.parse::<i32>().ok()).ok_or_else(bad)?.clamp(-30, 30)),
+        "close" => Act::Close,
         "type" if text.chars().count() <= 5000 => Act::Type(text.replace('\r', "")),
         "key" => {
             let k: Vec<String> = w.get(2).ok_or_else(bad)?.to_lowercase().split('+').map(str::to_string).collect();
@@ -128,6 +131,12 @@ fn key(name: &str) -> Option<(u32, String)> {
         "left" => (105, "Left"),
         "right" => (106, "Right"),
         "plus" => (13, "plus"),
+        "mute" => (113, "XF86AudioMute"),
+        "volumedown" => (114, "XF86AudioLowerVolume"),
+        "volumeup" => (115, "XF86AudioRaiseVolume"),
+        "nextsong" => (163, "XF86AudioNext"),
+        "playpause" => (164, "XF86AudioPlay"),
+        "lastsong" => (165, "XF86AudioPrev"),
         _ => {
             let n: u32 = name.strip_prefix('f')?.parse().ok().filter(|n| (1..=12).contains(n))?;
             return Some((if n < 11 { 58 + n } else { 76 + n }, format!("F{n}")));
@@ -167,6 +176,12 @@ pub fn shot(screen: usize, bare: bool) -> Res<Shot> {
 }
 
 pub fn act(screen: usize, a: &Act) -> Res<()> {
+    if *a == Act::Close {
+        if wayland() && hypr("/dispatch killactive").is_some_and(|t| t.trim() == "ok") {
+            return Ok(());
+        }
+        return act(screen, &Act::Key(vec!["alt".into(), "f4".into()]));
+    }
     if wayland() { Way::open()?.act(screen, a) } else { X::open()?.on(screen).act(a) }
 }
 
@@ -175,12 +190,7 @@ pub fn active() -> Option<usize> {
     if !wayland() {
         return X::open().ok()?.active();
     }
-    let at = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hypr").join(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?).join(".socket.sock");
-    let mut s = UnixStream::connect(at).ok()?;
-    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
-    s.write_all(b"/monitors").ok()?;
-    let mut t = String::new();
-    s.read_to_string(&mut t).ok()?;
+    let t = hypr("/monitors")?;
     let name = focused(&t)?;
     let mut w = Way::open().ok()?;
     let list = w.outputs.clone();
@@ -191,6 +201,17 @@ pub fn active() -> Option<usize> {
     }
     let e = w.sync().ok()?.into_iter().find(|e| e.code == 4 && ids.contains(&e.object) && e.text(0) == name)?;
     ids.iter().position(|i| *i == e.object)
+}
+
+/// Asks Hyprland something.
+fn hypr(ask: &str) -> Option<String> {
+    let at = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hypr").join(std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?).join(".socket.sock");
+    let mut s = UnixStream::connect(at).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    s.write_all(ask.as_bytes()).ok()?;
+    let mut t = String::new();
+    s.read_to_string(&mut t).ok()?;
+    Some(t)
 }
 
 /// "Monitor DP-1 (ID 0):" and, further down, "focused: yes".
@@ -222,10 +243,65 @@ fn pause(ms: u64) {
     sleep(Duration::from_millis(ms));
 }
 
+/// How many typing mistakes lie between two words. Two letters in the wrong order count as one.
+fn typos(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    if a.len().abs_diff(b.len()) > 2 {
+        return 9;
+    }
+    let mut d = vec![vec![0; b.len() + 1]; a.len() + 1];
+    for i in 0..=a.len() {
+        for j in 0..=b.len() {
+            d[i][j] = if i == 0 || j == 0 {
+                i + j
+            } else {
+                let same = (a[i - 1] != b[j - 1]) as usize;
+                let mut n = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + same);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    n = n.min(d[i - 2][j - 2] + 1);
+                }
+                n
+            };
+        }
+    }
+    d[a.len()][b.len()]
+}
+
+/// Runs a command that the user said yes to, in their own folder. Gives its exit code and the end of what it printed.
+#[allow(dead_code)]
+pub fn run(home: &Path, tmp: &Path, line: &str) -> Res<String> {
+    use std::os::unix::{fs::OpenOptionsExt, process::CommandExt};
+    let _ = fs::create_dir_all(tmp);
+    // A file and not a pipe: a program that stays open in the background would hold a pipe for ever.
+    let at = tmp.join(format!("run-{}", now()));
+    let out = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&at).map_err(|e| e.to_string())?;
+    let twin = out.try_clone().map_err(|e| e.to_string())?;
+    let mut c = Command::new("sh").arg("-c").arg(line).current_dir(home).env_remove("ANTHROPIC_API_KEY").stdin(Stdio::null()).stdout(out).stderr(twin).process_group(0).spawn().map_err(|e| e.to_string())?;
+    let from = std::time::Instant::now();
+    let code = loop {
+        if let Some(s) = c.try_wait().map_err(|e| e.to_string())? {
+            break s.code().map_or("stopped".to_string(), |c| c.to_string());
+        }
+        if from.elapsed() > Duration::from_secs(60) {
+            let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", c.id())]).status();
+            let _ = c.wait();
+            break "stopped after 60 seconds".into();
+        }
+        pause(15);
+    };
+    pause(20);
+    let b = fs::read(&at).unwrap_or_default();
+    let _ = fs::remove_file(&at);
+    let t = String::from_utf8_lossy(&b[b.len().saturating_sub(12000)..]).trim().to_string();
+    Ok(format!("{code}\n{t}"))
+}
+
 /// Opens an installed app by the name it has in the menu.
 /// A "=" in front wants the exact name, or its beginning.
 #[allow(dead_code)] // Claude Mouse has its own
 pub fn open_app(home: &Path, name: &str) -> Result<String, String> {
+    // A "?" only asks whether it is there.
+    let (only, name) = (name.starts_with('?'), name.trim_start_matches('?'));
     let (exact, name) = (name.starts_with('='), name.trim_start_matches('=').trim());
     let want = name.to_lowercase();
     let mut dirs = vec![home.join(".local/share")];
@@ -233,6 +309,7 @@ pub fn open_app(home: &Path, name: &str) -> Result<String, String> {
     dirs.extend(["/usr/local/share", "/usr/share", "/var/lib/flatpak/exports/share"].map(PathBuf::from));
     dirs.push(home.join(".local/share/flatpak/exports/share"));
     let mut best: Option<(u8, PathBuf, String)> = None;
+    let mut near: Option<(usize, PathBuf, String)> = None;
     for e in dirs.iter().filter_map(|d| fs::read_dir(d.join("applications")).ok()).flatten().flatten() {
         let p = e.path();
         if p.extension().is_none_or(|x| x != "desktop") {
@@ -247,11 +324,19 @@ pub fn open_app(home: &Path, name: &str) -> Result<String, String> {
         }
         let low = title.to_lowercase();
         let score = if low == want { 3 } else if id == want || low.starts_with(&want) { 2 } else if low.contains(&want) && !exact { 1 } else { 0 };
-        if score > best.as_ref().map_or(0, |b| b.0) {
+        if score == 0 {
+            let far = [low.as_str(), low.split(' ').next().unwrap_or(""), id.as_str()].iter().filter(|t| t.chars().next() == want.chars().next()).map(|t| typos(t, &want)).min().unwrap_or(9);
+            if want.chars().count() > 4 && far <= 1 + (want.chars().count() > 7) as usize && near.as_ref().is_none_or(|b| far < b.0) {
+                near = Some((far, p, title));
+            }
+        } else if score > best.as_ref().map_or(0, |b| b.0) {
             best = Some((score, p, title));
         }
     }
-    let Some((_, path, title)) = best.filter(|_| !want.is_empty()) else { return Err(format!("No installed app is called “{name}”.")) };
+    let Some((_, path, title)) = best.or(near.map(|n| (0, n.1, n.2))).filter(|_| !want.is_empty()) else { return Err(format!("No installed app is called “{name}”.")) };
+    if only {
+        return Ok(title);
+    }
     let id = path.file_name().unwrap().to_string_lossy().to_string();
     let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
     if quiet(Command::new("gio").arg("launch").arg(&path)) || quiet(Command::new("gtk-launch").arg(&id)) {
@@ -492,6 +577,7 @@ impl Way {
         self.sync()?;
         pause(12);
         match *a {
+            Act::Close => {}
             Act::Move(x, y) => self.go(p, x, y)?,
             Act::Click(x, y, b, times) => {
                 self.go(p, x, y)?;
@@ -754,13 +840,18 @@ unsafe extern "C" fn ignore(_: Dpy, _: *mut c_void) -> c_int {
 
 impl Drop for X {
     fn drop(&mut self) {
+        let _door = DOOR.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: the display was opened by open() and is closed once.
         unsafe { (self.close)(self.d) };
     }
 }
 
+/// Xlib keeps lists that all connections share. Opening, closing and the extensions go one at a time, or its memory breaks.
+static DOOR: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl X {
     fn open() -> Res<X> {
+        let _door = DOOR.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: the names and types are those of Xlib and XTest, and every pointer is checked before use.
         unsafe {
             let x = dlopen(c"libX11.so.6".as_ptr(), 2);
@@ -777,6 +868,11 @@ impl X {
                     std::mem::transmute(p)
                 }};
             }
+            let threads: unsafe extern "C" fn() -> c_int = f!(x, c"XInitThreads");
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            ONCE.call_once(|| {
+                threads();
+            });
             let handler: unsafe extern "C" fn(unsafe extern "C" fn(Dpy, *mut c_void) -> c_int) -> *mut c_void = f!(x, c"XSetErrorHandler");
             let open: unsafe extern "C" fn(*const c_char) -> Dpy = f!(x, c"XOpenDisplay");
             let root: unsafe extern "C" fn(Dpy) -> c_ulong = f!(x, c"XDefaultRootWindow");
@@ -958,6 +1054,7 @@ impl X {
                 codes.iter().rev().for_each(|c| self.hold(*c, false));
             }
             Act::Type(t) => self.write(t),
+            Act::Close => {}
         }
         self.flush(20);
         Ok(())
@@ -1145,9 +1242,35 @@ pub fn talks(home: &Path) -> String {
     l.iter().take(2000).map(|(at, size, name)| format!("{size} {at} {name}\n")).collect()
 }
 
+/// What the Claude app noted about its own sessions, for those that mention a pin or a star. One on each line.
+#[allow(dead_code)]
+fn pins(home: &Path) -> String {
+    fn walk(d: &Path, deep: u32, out: &mut String) {
+        for e in fs::read_dir(d).into_iter().flatten().flatten() {
+            let (Ok(t), p) = (e.file_type(), e.path()) else { continue };
+            if t.is_dir() && deep > 0 {
+                walk(&p, deep - 1, out);
+            } else if t.is_file() && p.extension().is_some_and(|x| x == "json") && e.metadata().is_ok_and(|m| m.len() < 500_000) && out.len() < 20_000_000 {
+                let t = fs::read_to_string(&p).unwrap_or_default();
+                let low = t.to_lowercase();
+                if low.contains("pinned") || low.contains("starred") {
+                    out.push_str(&t.replace(['\n', '\r'], " "));
+                    out.push('\n');
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(&home.join(".config/Claude/claude-code-sessions"), 3, &mut out);
+    out
+}
+
 /// One session, without the lines that only hold what a tool read or wrote. "names" gives the titles of Codex.
 #[allow(dead_code)]
 pub fn talk(home: &Path, name: &str) -> Res<Vec<u8>> {
+    if name == "pins" {
+        return Ok(pins(home).into_bytes());
+    }
     let dirs = talk_dirs(home);
     let path = if name == "names" {
         dirs[1].1.with_file_name("session_index.jsonl")
@@ -1220,10 +1343,25 @@ mod tests {
         assert_eq!(parse("key 0 Ctrl+Shift+T"), Ok((0, Act::Key(vec!["ctrl".into(), "shift".into(), "t".into()]))));
         assert_eq!(parse("glide 0 0 0 1 0.5 9999"), Ok((0, Act::Glide(0.0, 0.0, 1.0, 0.5, 1500))));
         assert_eq!(glide(1).last(), Some(1.0));
+        assert_eq!(parse("close 0"), Ok((0, Act::Close)));
+        assert_eq!(parse("key 0 volumeup"), Ok((0, Act::Key(vec!["volumeup".into()]))));
+        assert_eq!((typos("brave", "brvae"), typos("brave", "brave"), typos("firefox", "fierfox"), typos("spotify", "steam")), (1, 0, 1, 5));
         for bad in ["", "run 0 ls", "click", "click 0 NaN 1", "key 0 ctrl+nope", "scroll 0 1 1"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert_eq!((key("a").unwrap().0, key("m").unwrap().0, key("0").unwrap().0, key("f1").unwrap().0, key("f12").unwrap().0, key("/").unwrap().0, key("p").unwrap().0), (30, 50, 11, 59, 88, 53, 25));
+    }
+
+    #[test]
+    fn commands() {
+        let d = std::env::temp_dir().join(format!("trine-run-{}", std::process::id()));
+        fs::create_dir_all(&d).unwrap();
+        assert_eq!(run(&d, &d, "echo hi; echo no >&2; exit 3").unwrap(), "3\nhi\nno");
+        let t = std::time::Instant::now();
+        assert!(run(&d, &d, "sleep 5 & pwd").unwrap().starts_with("0\n/"));
+        assert!(t.elapsed().as_secs() < 3);
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 0);
+        fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

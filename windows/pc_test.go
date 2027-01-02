@@ -76,3 +76,17 @@ func TestOpenProgram(t *testing.T) {
 		}
 	}
 }
+
+func TestCommands(t *testing.T) {
+	dir = t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "tmp"), 0o700)
+	if s, err := runCommand("echo hi; echo no >&2; exit 3"); s != "3\nhi\nno" || err != nil {
+		t.Errorf("%q %v", s, err)
+	}
+	if n := []int{typos("brave", "brvae"), typos("brave", "brave"), typos("firefox", "fierfox")}; n[0] != 1 || n[1] != 0 || n[2] != 1 {
+		t.Error(n)
+	}
+	if a, err := parseAction("close 0"); a.kind != "close" || err != nil {
+		t.Error(a, err)
+	}
+}

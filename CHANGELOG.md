@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.2 (2 January 2027)
+- "Control my computer" now stays on: every message goes to the computer until you say stop. A small island at the top shows it, with a Stop button, on the phone also over other apps where Android or Xiaomi allow it
+- On the computer itself, "open Brave" works without "on my computer", also with a typing mistake
+- Much faster: opening apps and sites, searching, the volume and music need no AI. For tasks, one Claude stays open instead of a new one for each step, and it acts while it is still writing
+- ChatGPT can use the computer too
+- Linux with X11: Trine could quit while an AI used the computer. Fixed
+- An AI on the computer can ask to run a command. You see it first and say: only this time, until Trine closes, or no. Commands that can delete, install, send or change the system ask every time
+- Notifications show in the island of HyperOS 3, when Xiaomi allows it for Trine, and in the status bar from Android 16
+- Chats from Claude Code no longer appear several times, and pins come along where the source has them
+- The black theme is only black
+
 ## 6.1 (2 January 2027)
 - New: Privacy, in Settings. It blocks the usage and error reports of the tools of Claude, ChatGPT and DeepSeek, on computers as well as on phones. It is on from the start, with a switch for each
 - Offline only: one switch, and only models on your own devices can answer

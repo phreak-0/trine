@@ -156,7 +156,8 @@ final class PhoneActions implements Helpers.Phone {
     private String notice(String text) {
         NotificationManager m = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
         m.createNotificationChannel(new NotificationChannel("ai", "Messages from your AI", NotificationManager.IMPORTANCE_DEFAULT));
-        m.notify((int) (System.currentTimeMillis() / 1000), new Notification.Builder(app, "ai").setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Trine").setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text)).build());
+        Keep.init(app);
+        Keep.show(m, (int) (System.currentTimeMillis() / 1000), "ai", android.R.drawable.stat_notify_chat, "Trine", text, "Message", android.app.PendingIntent.getActivity(app, 0, new Intent(app, MainActivity.class), android.app.PendingIntent.FLAG_IMMUTABLE));
         return m.areNotificationsEnabled() ? "Shown." : "Notifications from Trine are turned off on this phone.";
     }
 

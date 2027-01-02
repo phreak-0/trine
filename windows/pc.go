@@ -12,11 +12,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 var (
@@ -63,7 +66,7 @@ func parseAction(body string) (action, error) {
 		*to = min(1, max(0, v))
 	}
 	switch a.kind {
-	case "move", "drag":
+	case "move", "drag", "close":
 	case "glide":
 		// From one place to another in so many milliseconds, so that people can follow it.
 		a.times = 400
@@ -130,7 +133,8 @@ func keyCode(name string) (uint16, bool) {
 	}
 	v, ok := map[string]uint16{"ctrl": 0x11, "control": 0x11, "shift": 0x10, "alt": 0x12, "super": 0x5B, "win": 0x5B, "meta": 0x5B, "cmd": 0x5B, "enter": 0x0D, "return": 0x0D, "tab": 9,
 		"esc": 0x1B, "escape": 0x1B, "space": 0x20, "backspace": 8, "delete": 0x2E, "del": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
-		"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "plus": 0xBB}[name]
+		"left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28, "plus": 0xBB,
+		"mute": 0xAD, "volumedown": 0xAE, "volumeup": 0xAF, "nextsong": 0xB0, "lastsong": 0xB1, "playpause": 0xB3}[name]
 	return v, ok
 }
 
@@ -276,9 +280,12 @@ func writeFile(id, name string, b []byte, first, last bool) (string, error) {
 
 // openProgram opens a program from the start menu by its name. A "=" in front wants the exact name, or its beginning.
 func openProgram(name string) (string, error) {
+	only := strings.HasPrefix(name, "?") // only asks whether it is there
+	name = strings.TrimPrefix(name, "?")
 	exact := strings.HasPrefix(name, "=")
 	want := strings.ToLower(strings.TrimSpace(strings.TrimLeft(name, "=")))
 	best, path, title := 0, "", ""
+	far, nearPath, nearTitle := 9, "", ""
 	for _, d := range menuDirs() {
 		filepath.WalkDir(d, func(p string, e os.DirEntry, err error) error {
 			ext := strings.ToLower(filepath.Ext(p))
@@ -299,17 +306,90 @@ func openProgram(name string) (string, error) {
 			if score > best {
 				best, path, title = score, p, t
 			}
+			first, _, _ := strings.Cut(low, " ")
+			if n := min(typos(low, want), typos(first, want)); score == 0 && n < far && want != "" && low != "" && []rune(low)[0] == []rune(want)[0] && !strings.HasPrefix(low, "uninstall") {
+				far, nearPath, nearTitle = n, p, t
+			}
 			return nil
 		})
+	}
+	most := 1
+	if len([]rune(want)) > 7 {
+		most = 2
+	}
+	if best == 0 && len([]rune(want)) > 4 && far <= most {
+		best, path, title = 1, nearPath, nearTitle
 	}
 	if want == "" || best == 0 {
 		return "", fmt.Errorf("No installed app is called “%s”.", strings.TrimLeft(name, "="))
 	}
+	if only {
+		return title, nil
+	}
 	return title, openDefault(path)
 }
 
+// typos counts the typing mistakes between two words. Two letters in the wrong order count as one.
+func typos(one, two string) int {
+	a, b := []rune(one), []rune(two)
+	if len(a)-len(b) > 2 || len(b)-len(a) > 2 {
+		return 9
+	}
+	d := make([][]int, len(a)+1)
+	for i := range d {
+		d[i] = make([]int, len(b)+1)
+		for j := range d[i] {
+			if i == 0 || j == 0 {
+				d[i][j] = i + j
+				continue
+			}
+			same := 1
+			if a[i-1] == b[j-1] {
+				same = 0
+			}
+			n := min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+same)
+			if i > 1 && j > 1 && a[i-1] == b[j-2] && a[i-2] == b[j-1] {
+				n = min(n, d[i-2][j-2]+1)
+			}
+			d[i][j] = n
+		}
+	}
+	return d[len(a)][len(b)]
+}
+
+// runCommand runs what the user said yes to, in their own folder. It gives the exit code and the end of what it printed.
+func runCommand(line string) (string, error) {
+	// A file and not a pipe: a program that stays open in the background would hold a pipe for ever.
+	out, err := os.CreateTemp(filepath.Join(dir, "tmp"), "run-")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(out.Name())
+	defer out.Close()
+	c := exec.Command("sh", "-c", line)
+	if runtime.GOOS == "windows" {
+		c = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "+line)
+	}
+	c.Dir, c.Env, c.Stdout, c.Stderr = home(), withoutKey(), out, out
+	hide(c)
+	if err := c.Start(); err != nil {
+		return "", err
+	}
+	late := false
+	t := time.AfterFunc(time.Minute, func() { late = true; kill(c) })
+	c.Wait()
+	t.Stop()
+	code := strconv.Itoa(c.ProcessState.ExitCode())
+	if late {
+		code = "stopped after 60 seconds"
+	}
+	b, _ := os.ReadFile(out.Name())
+	return code + "\n" + strings.TrimSpace(strings.ToValidUTF8(string(b[max(0, len(b)-12000):]), "")), nil
+}
+
 func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte) {
-	if what != "on" && what != "off" && !control.Load() {
+	// Opening a program and running a command that the user said yes to need no look at the screen.
+	if what != "on" && what != "off" && what != "app" && what != "run" && !control.Load() {
 		text(w, 403, "Control of this computer is off.")
 		return
 	}
@@ -334,9 +414,16 @@ func pcRequest(w http.ResponseWriter, r *http.Request, what string, body []byte)
 		var s string
 		s, err = openProgram(string(body))
 		out = []byte(s)
+	case "run":
+		var s string
+		s, err = runCommand(string(body))
+		out = []byte(s)
 	case "act":
 		var a action
 		if a, err = parseAction(string(body)); err == nil {
+			if a.kind == "close" {
+				a.kind, a.keys = "key", []string{"alt", "f4"}
+			}
 			err = act(a)
 		}
 	case "list":
