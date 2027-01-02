@@ -458,6 +458,19 @@ func withoutKey() []string {
 	return out
 }
 
+// noReports turns off what a tool reports about itself. Each has its own way: some take it from the environment, Codex as an option.
+func noReports(name string) (env, args []string) {
+	switch name {
+	case "claude":
+		env = []string{"DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"}
+	case "codex":
+		args = []string{"-c", "analytics.enabled=false"}
+	case "dsh":
+		env = []string{"DSH_TELEMETRY_DISABLED=1"}
+	}
+	return
+}
+
 // claudeArgs: "fast" is the small model, "swift" the large one with little thinking.
 var modelName = regexp.MustCompile(`^m:([A-Za-z0-9._][A-Za-z0-9._-]{0,62})$`)
 
@@ -512,12 +525,13 @@ func claudeArgs(tier string) []string {
 
 // spareTool is a started Claude that waits for its question, so that the next step does not wait for the start.
 type spareTool struct {
-	tier string
-	c    *exec.Cmd
-	in   io.WriteCloser
-	out  io.Reader
-	errs bytes.Buffer
-	end  *time.Timer
+	track bool
+	tier  string
+	c     *exec.Cmd
+	in    io.WriteCloser
+	out   io.Reader
+	errs  bytes.Buffer
+	end   *time.Timer
 }
 
 var (
@@ -532,7 +546,7 @@ func dropSpare(s *spareTool) {
 }
 
 // takeSpare gives the waiting one, when it is of the right kind.
-func takeSpare(tier string) *spareTool {
+func takeSpare(tier string, track bool) *spareTool {
 	spareLock.Lock()
 	defer spareLock.Unlock()
 	s := spare
@@ -540,7 +554,7 @@ func takeSpare(tier string) *spareTool {
 	if s == nil {
 		return nil
 	}
-	if s.tier != tier || !s.end.Stop() {
+	if s.tier != tier || s.track != track || !s.end.Stop() {
 		dropSpare(s)
 		return nil
 	}
@@ -548,18 +562,22 @@ func takeSpare(tier string) *spareTool {
 }
 
 // keepSpare starts one that waits for up to a minute.
-func keepSpare(program, tier string) {
+func keepSpare(program, tier string, track bool) {
 	spareLock.Lock()
 	defer spareLock.Unlock()
 	if spare != nil {
-		if spare.tier == tier && spare.end.Reset(time.Minute) {
+		if spare.tier == tier && spare.track == track && spare.end.Reset(time.Minute) {
 			return
 		}
 		dropSpare(spare)
 		spare = nil
 	}
-	s := &spareTool{tier: tier, c: exec.Command(program, append(claudeArgs(tier), "--input-format", "stream-json")...)}
+	s := &spareTool{tier: tier, track: track, c: exec.Command(program, append(claudeArgs(tier), "--input-format", "stream-json")...)}
 	s.c.Dir, s.c.Env, s.c.Stderr, s.c.WaitDelay = filepath.Join(dir, "tmp", "cli"), withoutKey(), &s.errs, 2*time.Second
+	if !track {
+		quiet, _ := noReports("claude")
+		s.c.Env = append(s.c.Env, quiet...)
+	}
 	hide(s.c)
 	var err error
 	if s.in, err = s.c.StdinPipe(); err != nil {
@@ -583,6 +601,7 @@ func keepSpare(program, tier string) {
 func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 	name, program, tier := r.Header.Get("X-Cli"), "", r.Header.Get("X-Tier")
 	ready := name == "claude" && r.Header.Get("X-Input") == "json"
+	track := r.Header.Get("X-Track") != "" // the user can allow the reports of one tool under Privacy
 	args, input := []string{}, prompt
 	switch name {
 	case "claude":
@@ -630,17 +649,17 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		return
 	}
 	if ready && r.Header.Get("X-Warm") != "" {
-		keepSpare(program, tier)
+		keepSpare(program, tier, track)
 		text(w, 200, "")
 		return
 	}
 	ctx, done := job(r)
 	defer done()
 	if ready {
-		s := takeSpare(tier)
+		s := takeSpare(tier, track)
 		if r.Header.Get("X-Next") != "" {
 			// The one that answers now comes first.
-			time.AfterFunc(250*time.Millisecond, func() { keepSpare(program, tier) })
+			time.AfterFunc(250*time.Millisecond, func() { keepSpare(program, tier, track) })
 		}
 		if s != nil {
 			stop := context.AfterFunc(ctx, func() { kill(s.c) })
@@ -653,8 +672,13 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 			return
 		}
 	}
+	env := withoutKey()
+	if !track {
+		quiet, first := noReports(name)
+		env, args = append(env, quiet...), append(first, args...)
+	}
 	c := exec.CommandContext(ctx, program, args...)
-	c.Dir, c.Env, c.Stdin = filepath.Join(dir, "tmp", "cli"), append(withoutKey(), "DSH_TELEMETRY_DISABLED=1"), strings.NewReader(input)
+	c.Dir, c.Env, c.Stdin = filepath.Join(dir, "tmp", "cli"), env, strings.NewReader(input)
 	c.Cancel = func() error { kill(c); return nil }
 	c.WaitDelay = 2 * time.Second
 	hide(c)
@@ -718,8 +742,9 @@ func signIn(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	c := exec.CommandContext(ctx, program, args...)
-	c.Env = withoutKey()
+	quiet, first := noReports(name)
+	c := exec.CommandContext(ctx, program, append(first, args...)...)
+	c.Env = append(withoutKey(), quiet...)
 	c.Cancel = func() error { kill(c); return nil }
 	hide(c)
 	if !check { // keep the input open: some versions treat a closed one as "cancel"

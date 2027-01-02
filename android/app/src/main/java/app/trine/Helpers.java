@@ -325,6 +325,18 @@ final class Helpers {
 
     // ------------------------------------------------------------ running
 
+    /** The tools that may report to their makers, by the user's choice under Privacy. */
+    private volatile List<String> tracked = new ArrayList<>();
+
+    void tracking(List<String> names) {
+        if (names.equals(tracked)) return;
+        tracked = names;
+        // What is already open still has the old choice.
+        synchronized (sessions) {
+            for (Session s : new ArrayList<>(sessions)) if (!s.busy) close(s);
+        }
+    }
+
     private ProcessBuilder command(List<String> args) throws IOException {
         return command(args, null);
     }
@@ -353,12 +365,14 @@ final class Helpers {
             if (shared != null) c.addAll(Arrays.asList("-b", shared.getPath() + ":/phone"));
             c.addAll(Arrays.asList("-w", shared != null ? "/phone" : "/root", "/usr/bin/env", "-i", "HOME=/root", "USER=root", "PATH=/opt/trine:/usr/local/bin:/opt/tools/bin:/opt/tools/python/bin:/opt/tools/node/bin:/opt/tools/java/bin:/opt/tools/exe/bin:/usr/bin:/bin:/opt/tools/more/env/bin",
                     "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "BASH_DEFAULT_TIMEOUT_MS=600000", "BASH_MAX_TIMEOUT_MS=1800000", "LANG=C.UTF-8", "TERM=xterm-256color",
-                    "TMPDIR=/tmp", "BROWSER=/usr/local/bin/xdg-open", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "DISABLE_AUTOUPDATER=1", "DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"));
+                    "TMPDIR=/tmp", "BROWSER=/usr/local/bin/xdg-open", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt", "DISABLE_AUTOUPDATER=1"));
+            if (!tracked.contains("claude")) c.addAll(Arrays.asList("DISABLE_TELEMETRY=1", "DISABLE_ERROR_REPORTING=1", "DISABLE_FEEDBACK_COMMAND=1", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"));
             b.environment().put("PROOT_TMP_DIR", tmp.getPath());
             b.environment().put("PROOT_LOADER", new File(dir, "loader").getPath());
             b.directory(dir);
         }
         c.addAll(args);
+        if (!args.isEmpty() && args.get(0).equals("codex") && !tracked.contains("codex")) c.addAll(c.size() - args.size() + 1, Arrays.asList("-c", "analytics.enabled=false"));
         return b;
     }
 

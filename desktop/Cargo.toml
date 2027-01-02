@@ -1,6 +1,6 @@
 [package]
 name = "trine"
-version = "6.0.0"
+version = "6.1.0"
 edition = "2021"
 description = "ChatGPT, Claude, Gemini and local AI in one light client"
 

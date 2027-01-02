@@ -22,6 +22,7 @@ Write a message and Trine sends it to the AI that suits it best. If one reaches 
 
 - **One chat, every AI.** Auto picks for each message, or you choose.
 - **Shared memory.** Switching AI does not mean sending the whole chat again.
+- **Privacy.** Blocks the usage and error reports of the AI companies' tools. One switch lets only models on your own devices answer.
 - **Local AI.** Works offline, on the phone and the computer: Qwen, Gemma, DeepSeek R1, GPT-OSS, and uncensored ones.
 - **Your older chats.** Bring in exports from Claude, ChatGPT, Gemini and DeepSeek. Chats from Claude Code and Codex arrive by themselves.
 - **Your computer from your phone.** The phone finds it by itself, even with the window closed. See the screen, click, type and send files. Same Wi-Fi only, encrypted.

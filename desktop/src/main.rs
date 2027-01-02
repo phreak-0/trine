@@ -540,6 +540,24 @@ fn deepseek_by() -> Option<&'static str> {
     }
 }
 
+/// Turns off what a tool reports about itself. Each has its own way.
+fn no_reports(cmd: &mut Command, name: &str) {
+    match name {
+        "claude" => {
+            for k in ["DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING", "DISABLE_FEEDBACK_COMMAND", "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] {
+                cmd.env(k, "1");
+            }
+        }
+        "codex" => {
+            cmd.args(["-c", "analytics.enabled=false"]);
+        }
+        "dsh" => {
+            cmd.env("DSH_TELEMETRY_DISABLED", "1");
+        }
+        _ => {}
+    }
+}
+
 fn claude_args(cmd: &mut Command, tier: &str) {
     cmd.args(["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
         "--thinking-display", "summarized", "--model", chosen(tier).unwrap_or(if tier == "fast" { "haiku" } else { "opus" }), "--effort", if tier == "fast" || tier == "swift" { "low" } else { "medium" },
@@ -549,10 +567,11 @@ fn claude_args(cmd: &mut Command, tier: &str) {
 }
 
 /// Starts a Claude that waits for its question, for up to a minute.
-fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str) {
+fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str, track: bool) {
+    let key = format!("{tier}{track}");
     let mut spare = s.spare.lock().unwrap();
     if let Some((t, c, at)) = spare.as_mut() {
-        if t == tier && matches!(c.try_wait(), Ok(None)) {
+        if *t == key && matches!(c.try_wait(), Ok(None)) {
             *at = Instant::now();
             return;
         }
@@ -561,10 +580,13 @@ fn keep_spare(s: &Arc<State>, program: &Path, cwd: &Path, tier: &str) {
     }
     let mut cmd = Command::new(program);
     cmd.current_dir(cwd);
+    if !track {
+        no_reports(&mut cmd, "claude");
+    }
     claude_args(&mut cmd, tier);
     cmd.args(["--input-format", "stream-json"]);
     hide_console(&mut cmd);
-    *spare = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok().map(|c| (tier.to_string(), c, Instant::now()));
+    *spare = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok().map(|c| (key, c, Instant::now()));
     let s = s.clone();
     thread::spawn(move || loop {
         thread::sleep(Duration::from_secs(20));
@@ -593,15 +615,17 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
     let cwd = s.dir.join("tmp").join("cli");
     fs::create_dir_all(&cwd)?;
     let tier = req.header("x-tier").to_string();
+    // The user can allow the reports of one tool under Privacy.
+    let track = !req.header("x-track").is_empty();
     let ready = name == "claude" && req.header("x-input") == "json";
     if ready && !req.header("x-warm").is_empty() {
-        keep_spare(s, &program, &cwd, &tier);
+        keep_spare(s, &program, &cwd, &tier, track);
         return reply(stream, "200 OK", text, b"");
     }
     if ready {
         let spare = s.spare.lock().unwrap().take();
         let child = spare.and_then(|(t, mut c, _)| {
-            if t == tier && matches!(c.try_wait(), Ok(None)) {
+            if t == format!("{tier}{track}") && matches!(c.try_wait(), Ok(None)) {
                 return Some(c);
             }
             let _ = c.kill();
@@ -613,7 +637,7 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
             thread::spawn(move || {
                 // The one that answers now comes first.
                 thread::sleep(Duration::from_millis(250));
-                keep_spare(&s, &program, &cwd, &tier);
+                keep_spare(&s, &program, &cwd, &tier, track);
             });
         }
         if let Some(child) = child {
@@ -622,6 +646,9 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
     }
     let mut cmd = Command::new(program);
     cmd.current_dir(&cwd);
+    if !track {
+        no_reports(&mut cmd, name);
+    }
     let prompt = String::from_utf8_lossy(&req.body).to_string();
     let mut stdin = prompt.as_bytes();
     match name {
@@ -647,7 +674,6 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
             let patch = s.dir.join(format!("{model}.yml"));
             write_private(&patch, DEEPSEEK.replace("PROVIDER", by).replace("MODEL", model).as_bytes())?;
             cmd.args(["--profile", "headless", "--patch"]).arg(&patch).args(["--json", "--permission-mode", "read-only", "--approval-policy", "never"]);
-            cmd.env("DSH_TELEMETRY_DISABLED", "1");
         }
         _ => {
             cmd.args(["-p", &prompt, "--output-format", "stream-json"]);
@@ -680,6 +706,7 @@ fn sign_in(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> 
         return reply(stream, "404 Not Found", text, b"not installed");
     };
     let mut cmd = Command::new(program);
+    no_reports(&mut cmd, name);
     cmd.args(args).env_remove("ANTHROPIC_API_KEY").stdin(if check { Stdio::null() } else { Stdio::piped() }).stdout(Stdio::null()).stderr(Stdio::null());
     hide_console(&mut cmd);
     let mut child = match cmd.spawn() {

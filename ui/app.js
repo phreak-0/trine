@@ -20,6 +20,7 @@ function el(tag, props = {}, ...kids) {
   return n;
 }
 const ICONS = {
+  shield: 'M12 3.500l7 2.700v5.300c0 4.300-2.900 7.700-7 9-4.100-1.300-7-4.700-7-9V6.200zM9 12l2.200 2.200L15.200 10',
   lock: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM12 14.500v2',
   tool: 'M14.500 5.200a4.500 4.500 0 0 0-5.700 5.700L4 15.700 8.300 20l4.800-4.800a4.500 4.500 0 0 0 5.700-5.700L16 12.300 11.700 8z',
   chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9.500 7V4M14.500 7V4M9.500 20v-3M14.500 20v-3M7 9.500H4M7 14.500H4M20 9.500h-3M20 14.500h-3',
@@ -44,7 +45,7 @@ const DEFAULTS = { hands: false,
   name: '', instructions: '', enter: true, model: 'auto', balance: .5, preferPlan: true, failover: true, offlineLocal: true, prefer: {}, off: {},
   memory: { on: true, limit: 3000, by: 'device', recall: true }, link: { on: false, code: '', address: '' }, met: false, models: {}, plans: {}, endpoints: {},
   device: { have: {}, model: '', auto: false, think: false }, local: { on: false, url: 'http://localhost:11434/v1' }, custom: { name: '', url: '', model: '' },
-  lists: {}, look: { side: true, mode: 'auto', theme: 'black', glow: 'grey', accent: '', colors: ['#0d2b33', '#1f6b70', '#d9a35f', '#f2d6a2'], wall: 'plain', blur: 14, tint: 28, dim: 1, size: 16, lens: true, motion: true }, think: true, saver: true, asked: {}, act: { on: false, scope: 'folder', commands: false, ok: false }, v: 2,
+  lists: {}, look: { side: true, mode: 'auto', theme: 'black', glow: 'grey', accent: '', colors: ['#0d2b33', '#1f6b70', '#d9a35f', '#f2d6a2'], wall: 'plain', blur: 14, tint: 28, dim: 1, size: 16, lens: true, motion: true }, think: true, saver: true, asked: {}, privacy: { offline: false, allow: {} }, act: { on: false, scope: 'folder', commands: false, ok: false }, v: 2,
 };
 const mix = (d, s) => { const o = { ...d }; for (const k in s || {}) o[k] = s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && d[k] ? mix(d[k], s[k]) : s[k]; return o; };
 let S = DEFAULTS, keys = {}, index = [], usage = {}, meta = { speed: {}, learned: {} }, clis = [], available = {}, gone = {}, drafts = {}, linked = [];
@@ -68,12 +69,12 @@ const saveChat = c => { cache.set(c.id, c); save('chat-' + c.id, () => c, 150); 
 const bus = window.BroadcastChannel && Host.kind === 'desktop' ? new BroadcastChannel('trine') : null;
 if (bus) bus.onmessage = async e => {
   if (e.data === 'index') { index = await load('index', index); drawList(); }
-  if (e.data === 'settings') { S = mix(DEFAULTS, await load('settings', {})); keys = await load('secrets', {}); paint(); drawPill(); }
+  if (e.data === 'settings') { S = mix(DEFAULTS, await load('settings', {})); keys = await load('secrets', {}); paint(); usePrivacy(); drawPill(); }
 };
 /** Models here, plus those on a linked PC that this device does not have itself. */
 const ready = () => {
   const mine = engines(S, keys, clis); if (!S.link.address) return mine;
-  return [...mine, ...linked.filter(e => !mine.some(m => m.id === e.id)).map(e => ({ ...e, id: 'pc/' + e.id, link: true, plan: `${e.plan || e.model} on your PC` }))];
+  return [...mine, ...linked.filter(e => !mine.some(m => m.id === e.id) && !(S.privacy.offline && !atHome(e))).map(e => ({ ...e, id: 'pc/' + e.id, link: true, plan: `${e.plan || e.model} on your PC` }))];
 };
 
 /* ------------------------------------------------------------ look */
@@ -353,6 +354,8 @@ function greet() {
 function hello() {
   if (!S.met) return meet();
   if (!greeting) greet();
+  if (S.privacy.offline && !ready().length) return el('div.hello', {}, el('h1', {}, greeting), el('p', {}, 'Offline only is on, and this device has no model yet.'),
+    el('div.row-btns', { style: 'justify-content:center;margin-top:16px' }, btn('Choose a model', () => settings('models'), '.main'), btn('Use online AIs', () => { S.privacy.offline = false; saveS(); drawIfEmpty(); })));
   if (!S.signed && (!index.length || !ready().length)) return signIns();
   const fams = new Set(ready().map(e => e.family)), own = mark(''), box = el('div.hello', {}, el('div.title', {}, own, el('h1', {}, greeting)));
   // Each connected AI lights its block.
@@ -406,7 +409,7 @@ async function submit() {
     const id = chat.id; for (let i = 0; i < 150 && running.has(id); i++) await new Promise(r => setTimeout(r, 20)); if (chat?.id !== id || running.has(id)) return;
   }
   const text = $('#input').value.trim(); if (!text && !files.length) return window.TrineAndroid?.listen?.();
-  if (!ready().length) { settings('models'); return toast('Connect an AI first'); }
+  if (!ready().length) { settings('models'); return toast(S.privacy.offline ? 'Offline only is on. Download a model first' : 'Connect an AI first'); }
   const docs = files.filter(f => f.text != null), images = files.filter(f => f.image).map(f => f.image);
   const full = [...docs.map(f => `File: ${f.name}\n\`\`\`\n${f.text}\n\`\`\``), text || (images.length ? 'Describe this image.' : 'Read this file.')].join('\n\n');
   delete drafts[draftKey()]; save('drafts', () => drafts);
@@ -524,6 +527,7 @@ const doubt = () => net.down || phoneNet() === 'maybe' || !window.TrineAndroid &
 const isOffline = () => noNetwork() || net.down;
 const atHome = e => e.provider === 'device' || e.provider === 'local';
 async function knock() {
+  if (S.privacy.offline) return false;
   if (Date.now() - net.at < 3000) return net.down; const was = net.down;
   const hit = url => new Promise((ok, no) => { const stop = new AbortController(), t = setTimeout(() => { stop.abort(); no(new Error('late')); }, 4000); Host.request({ method: 'GET', url, signal: stop.signal }).then(x => { clearTimeout(t); x.status >= 100 ? ok() : no(new Error('nothing')); }, x => { clearTimeout(t); no(x); }); });
   net.down = await Promise.any(['https://api.anthropic.com/', 'https://api.openai.com/', 'https://generativelanguage.googleapis.com/'].map(hit)).then(() => false, () => true);
@@ -818,6 +822,7 @@ const PANES = [
   ...(window.TrineAndroid?.storage ? [['phone', 'Phone access', 'phone', '#c2566b', 'Files, alarms, apps and more'], ...(window.TrineAndroid.toolInfo ? [['tools', 'Tools', 'tool', '#5f7fb8', 'Code, compile and build apps'], ['security', 'Security', 'lock', '', 'Fingerprint, app lock, commands']] : [])] : []), ['look', 'Appearance', 'look', '#b0588f', 'Theme, glass and text'], ['general', 'General', 'gear', '#6d7b80', 'Name, instructions, thinking'],
    ['usage', 'Usage', 'chart', '#3a9aa0', 'Tokens in the last 30 days'], ['data', 'Data', 'box', '#7a8a4e', 'Back up, restore, delete'],
 ];
+PANES.splice(PANES.findIndex(p => p[0] === 'look'), 0, ['privacy', 'Privacy', 'shield', '', 'Tracking, training and offline only']);
 PANES.push(['updates', 'Updates', 'down', '', 'New versions of Trine']);
 PANES.splice(1, 0, ['models', 'Models', 'chip', '#9a86c8', 'Local models and API keys']);
 PANES.splice(3, 0, ['skills', 'Skills', 'skill', '#5b9a8b', 'Extra know-how for Claude']);
@@ -826,7 +831,7 @@ if (Host.kind === 'desktop' || window.TrineAndroid) PANES.splice(4, 0, Host.kind
 const FEW = Host.kind !== 'desktop' && [
   ['accounts', 'AIs', 'user', '', 'Accounts, models and skills', ['models', 'skills']], ['computer', 'Your computer', 'pc', '', 'See it, control it, send files'],
   ['general', 'Answers', 'chats', '', 'Instructions, Auto and memory', ['routing', 'memory']], ['phone', 'This phone', 'phone', '', 'What the AI may do, and security', ['tools', 'security']],
-  ['look', 'Appearance', 'look', '', 'Theme, glass and text'], ['data', 'Chats and data', 'box', '', 'Older chats, backup and usage', ['history', 'usage']], ['updates', 'Updates', 'down', '', 'New versions of Trine'],
+  ['privacy', 'Privacy', 'shield', '', 'Tracking, training and offline only'], ['look', 'Appearance', 'look', '', 'Theme, glass and text'], ['data', 'Chats and data', 'box', '', 'Older chats, backup and usage', ['history', 'usage']], ['updates', 'Updates', 'down', '', 'New versions of Trine'],
 ].filter(x => x[0] === 'general' || PANES.some(p => p[0] === x[0]));
 const inside = k => FEW && FEW.find(x => x[5]?.includes(k));
 let pane = 'accounts', drawPane = () => {};
@@ -854,7 +859,36 @@ const slider = (label, min, max, step, value, fn, cls = '') => { const r = el('i
 const change = fn => v => { fn(v); saveS(); drawPill(); };
 const status = {};
 
+/** Hands the choices to the part that starts the tools. Without a word from here, it blocks all reports. */
+function usePrivacy() { tracking = S.privacy.allow; A?.tracking?.(Object.keys(tracking).filter(k => tracking[k]).join(',')); }
+function privacyPane(redraw) {
+  const P = S.privacy, pc = Host.kind === 'desktop', mine = pc ? 'computer' : 'phone', open = (url, t = 'Open') => btn(t, () => openUrl(url));
+  const block = (cli, name, text) => line(name, text, toggle(`Block tracking by ${name}`, !P.allow[cli], change(v => { P.allow[cli] = !v; usePrivacy(); })));
+  const homes = P.offline ? ready().length : 1;
+  return [
+    el('h2', {}, 'Privacy'),
+    group(line('Offline only', 'Only models on your own devices can answer. Nothing you write goes to Claude, ChatGPT, Gemini or DeepSeek', toggle('Offline only', P.offline, change(v => { P.offline = v; redraw(); drawIfEmpty(); }))),
+      homes ? null : line('No model yet', `Download one to this ${mine} first`, btn('Models', () => settings('models'), '.main'))),
+    el('h3', {}, 'Block tracking'), el('p.quiet', {}, 'The tools that Trine uses can report to their makers how they are used and when they fail. Trine turns that off. With an API key, Trine talks to the AI directly and no tool is involved.'),
+    group(block('claude', 'Claude', 'Usage reports, error reports and surveys of Claude Code'), block('codex', 'ChatGPT', 'Usage reports of Codex'),
+      pc ? block('dsh', 'DeepSeek', 'Usage reports of DeepSeek Harness. Its upload of the chat log is always off') : null,
+      line('Gemini', `Google saves this in your account, so Trine cannot change it. In Gemini’s own tool${pc ? '' : ' on a computer'}, type /config and turn off Enable Telemetry`, pc && clis.includes('agy') ? btn('Open tool', () => Host.setup('agy').catch(e => toast(e.message))) : open('https://antigravity.google/docs/cli-settings', 'How'))),
+    el('h3', {}, 'Training on your chats'), el('p.quiet', {}, 'Each company keeps this choice in your account there, so only you can change it.'),
+    group(line('Claude', 'Turn off the use of your chats to improve Claude', open('https://claude.ai/settings/data-privacy-controls')),
+      line('ChatGPT', 'Under Data controls, turn off “Improve the model for everyone”. It counts for Codex too', open('https://chatgpt.com/#settings/DataControls')),
+      line('Gemini with a free API key', 'Google may use what you send, and people may read it. In the EEA, Switzerland and the UK the stricter terms of paid use apply', open('https://ai.google.dev/gemini-api/terms', 'Terms')),
+      line('DeepSeek', 'Look for the data setting in your account', open('https://chat.deepseek.com/'))),
+    el('h3', {}, 'What goes where'),
+    group(line(`Models on this ${mine}`, 'Nothing leaves it'),
+      line('Online AIs', 'They get your message, the part of the chat and the notes they need, and the files you add. They also see your account and internet address. Their tools can still send a fixed ID with each message, which Trine cannot remove'),
+      line('Your linked devices', 'Chats and answers go straight between them over your network, encrypted'),
+      !pc && A?.listen ? line('Voice', 'The speech service of your phone turns it into text, often Google’s') : null,
+      line('Trine', 'It has no server, no account and no statistics. It asks GitHub for updates, gets models from Hugging Face, and when an answer does not come, checks whether the AI companies can be reached')),
+  ].filter(Boolean);
+}
+
 const VIEWS = {
+  privacy: redraw => privacyPane(redraw),
   skills: () => skillsPane(), computer: redraw => computerPane(redraw),
   general: redraw => [
     el('h2', {}, FEW ? 'Answers' : 'General'),
@@ -1389,7 +1423,7 @@ async function bringIn(list, redraw) {
   try {
     const { chats, backup: b } = await importFiles(list);
     const incoming = [...chats];
-    if (b) { incoming.push(...b.chats.map(c => ({ ...c, whole: true }))); if (b.settings && !index.length && !ready().length) { S = mix(DEFAULTS, b.settings); saveS(); paint(); drawMe(); } }
+    if (b) { incoming.push(...b.chats.map(c => ({ ...c, whole: true }))); if (b.settings && !index.length && !ready().length) { S = mix(DEFAULTS, b.settings); saveS(); usePrivacy(); paint(); drawMe(); } }
     const { added, same } = await keepChats(incoming);
     status.import = { text: added || same ? `${num(added)} ${added === 1 ? 'chat' : 'chats'} added${same ? `, ${num(same)} already here` : ''}.` : 'No chats were found in those files. For Gemini, check that the Takeout format was JSON and not HTML.' };
   } catch (e) { status.import = { text: 'Import stopped: ' + e.message }; }
@@ -1473,7 +1507,7 @@ async function checkUpdate(asked) {
   drawUpdate(); if (asked && update) updateCard(); return update;
 }
 /** Keys from before 6.0 have no list of models yet. */
-async function fillLists() { for (const p of ['google', 'anthropic', 'openai', 'deepseek']) if (keys[p] && !S.lists[p]) try { S.lists[p] = available[p] = await listModels(p, S, keys[p]); saveS(); } catch {} }
+async function fillLists() { if (S.privacy.offline) return; for (const p of ['google', 'anthropic', 'openai', 'deepseek']) if (keys[p] && !S.lists[p]) try { S.lists[p] = available[p] = await listModels(p, S, keys[p]); saveS(); } catch {} }
 /** At every start, and once a day while it stays open. */
 async function updateLook() { if (S.updates === false || document.hidden || !S.met || updating) return; const n = await checkUpdate(); if (n && !R && !T && !$('#layer').firstChild) islandLocal(`Trine ${n.v} is ready`, String(n.news?.[0] || 'A new version of Trine.'), 'down', () => updateCard(true), false, null, 20, ['Later', 'Update']); }
 function updateLater() { if (Host.back) return; setTimeout(fillLists, 4000); setTimeout(takeTalks, 6000); setInterval(() => { if (!document.hidden || S.talks) takeTalks(); }, 120000); addEventListener('focus', () => takeTalks()); setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
@@ -1839,7 +1873,7 @@ window.trineBack = () => { if (islandNo()) return true; const sh = $('.sheet.in 
 
 (async () => {
   [drafts, gone, S, keys, index, usage, meta, wallpaper] = await Promise.all([load('drafts', {}), load('gone', {}), load('settings', {}).then(s => mix(DEFAULTS, structuredClone(s))), load('secrets', {}), load('index', []), load('usage', {}), load('meta', { speed: {}, learned: {} }), load('wallpaper', null)]);
-  S = mix(structuredClone(DEFAULTS), S);
+  S = mix(structuredClone(DEFAULTS), S); usePrivacy();
   // The calmer look of 3.0 arrives once. Every theme and the wallpaper stay in Appearance.
   if (!(S.calm >= 3)) { if (S.newLook) Object.assign(S.look, { theme: ['custom', 'black'].includes(S.look.theme) ? S.look.theme : 'graphite', wall: S.look.wall === 'image' ? 'image' : 'plain', blur: 24, tint: 62, size: S.look.size === 15.5 ? 16 : S.look.size }); S.calm = 3; }
   if (S.calm === 3) { if (S.look.blur === 24 && S.look.tint === 62) Object.assign(S.look, { blur: 14, tint: 28 }); S.calm = 3.1; }

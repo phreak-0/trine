@@ -4,6 +4,9 @@
 
 /* ------------------------------------------------------------ host bridge
    Desktop: the Rust shell. Android: the Java shell. Same four abilities. */
+/** The tools that may send their maker reports about themselves. None, until the user says so under Privacy. */
+let tracking = {};
+const mayTrack = name => tracking[name] ? { 'X-Track': '1' } : {};
 const Host = (() => {
   if (typeof window === 'undefined') return { kind: 'test' };
   const jobId = () => crypto.randomUUID();
@@ -134,8 +137,8 @@ const Host = (() => {
     request: ({ method = 'POST', url, headers = {}, body = '', signal, onText }) =>
       stream('http', {}, new Blob([`${method} ${url}\n` + Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join('\n') + (Object.keys(headers).length ? '\n\n' : '\n'), body]), signal, onText),
     /** `next` keeps another one ready, because the next question comes in a moment. */
-    warm: tier => api('cli', { method: 'POST', headers: { 'X-Cli': 'claude', 'X-Tier': tier, 'X-Input': 'json', 'X-Warm': '1' } }).catch(() => {}),
-    cli: ({ name, tier, prompt, signal, onText, images, next }) => stream('cli', { 'X-Cli': name, 'X-Tier': tier, ...(next ? { 'X-Next': '1' } : {}), ...(images?.length && name === 'claude' ? { 'X-Input': 'json' } : {}) }, prompt, signal, onText),
+    warm: tier => api('cli', { method: 'POST', headers: { 'X-Cli': 'claude', 'X-Tier': tier, 'X-Input': 'json', 'X-Warm': '1', ...mayTrack('claude') } }).catch(() => {}),
+    cli: ({ name, tier, prompt, signal, onText, images, next }) => stream('cli', { 'X-Cli': name, 'X-Tier': tier, ...mayTrack(name), ...(next ? { 'X-Next': '1' } : {}), ...(images?.length && name === 'claude' ? { 'X-Input': 'json' } : {}) }, prompt, signal, onText),
   };
 })();
 
@@ -494,6 +497,8 @@ function engines(S, keys, clis) {
   const out = [];
   for (const [pid, p] of Object.entries(PROVIDERS)) {
     if (S.off?.[pid]) continue;
+    // Offline only: whatever belongs to a company is not there at all, so nothing can choose it by mistake.
+    if (S.privacy?.offline && pid !== 'device' && pid !== 'local') continue;
     if (pid === 'device') {
       for (const m of LOCAL_MODELS) if (S.device?.have?.[m.id]) out.push({ id: 'device/' + m.id, provider: pid, family: p.family, tier: 'best', model: Host.kind === 'android' ? 'On this phone, offline' : 'On this computer, offline', name: m.name, color: p.color, kind: p.kind, single: true, file: m.file, q: m.q, think: m.think, main: S.device.model === m.id });
       continue;
@@ -747,7 +752,7 @@ async function linkOpen(code, id, body, newer) {
    A small note on GitHub says what the newest version is. It counts only with
    the signature of the key that also signs the Android app, so nobody else can
    offer an update, even with access to the page. */
-const VERSION = '6.0', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const VERSION = '6.1', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
 const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function readNote(text, key = UPDATE_KEY) {

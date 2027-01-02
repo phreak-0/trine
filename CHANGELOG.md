@@ -1,5 +1,10 @@
 # Changelog
 
+## 6.1 (2 January 2027)
+- New: Privacy, in Settings. It blocks the usage and error reports of the tools of Claude, ChatGPT and DeepSeek, on computers as well as on phones. It is on from the start, with a switch for each
+- Offline only: one switch, and only models on your own devices can answer
+- The way to each company's own setting for training on your chats, and a plain list of what goes where
+
 ## 6.0 (2 January 2027)
 - A new black look with its own light. Liquid glass on the message box, and blur on the side panel, menus and settings. Choose a grey or a blue light, or none, in Appearance. The older themes are still there
 - Trine for macOS, for Apple silicon and Intel

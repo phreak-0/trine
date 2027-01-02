@@ -4,6 +4,8 @@ own="$(dirname "$2")/deepseek"
 export PATH="$own:$HOME/.local/bin:$HOME/.codex/bin:$PATH:/opt/homebrew/bin:/usr/local/bin"
 unset ANTHROPIC_API_KEY
 export CODEX_NON_INTERACTIVE=1
+# No reports about the tools themselves.
+export DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DSH_TELEMETRY_DISABLED=1
 
 # DeepSeek Harness needs a recent Node.js. Without one, the official build goes into Trine's own folder.
 node_ok() { node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a==24&&b>=23||a>26||a==26&&b>=14?0:1)' 2>/dev/null; }
@@ -55,5 +57,5 @@ fi
 at=$(command -v "$1") || { read -rp "The helper could not be found after installing. Press Enter to close."; exit 1; }
 printf '%s' "$at" > "$2"
 echo; echo "Now sign in. A page opens in your browser."; echo
-case "$1" in claude) claude auth login ;; codex) codex login ;; agy) agy ;; dsh) deepseek_login ;; esac
+case "$1" in claude) claude auth login ;; codex) codex -c analytics.enabled=false login ;; agy) agy ;; dsh) deepseek_login ;; esac
 echo; read -rp "You can close this window and go back to Trine."

@@ -2,6 +2,8 @@ param([string]$cli, [string]$out)
 # Opened by Trine in a window: installs a company's own helper if it is missing, then signs in.
 $env:ANTHROPIC_API_KEY = $null
 $env:CODEX_NON_INTERACTIVE = '1'
+# No reports about the tools themselves.
+$env:DISABLE_TELEMETRY = '1'; $env:DISABLE_ERROR_REPORTING = '1'; $env:CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'; $env:DSH_TELEMETRY_DISABLED = '1'
 $get = @{ claude = 'https://claude.ai/install.ps1'; codex = 'https://chatgpt.com/codex/install.ps1'; agy = 'https://antigravity.google/cli/install.ps1'; dsh = 'npm: @deepseek-ai/dsh' }[$cli]
 $name = @{ claude = 'Claude'; codex = 'ChatGPT'; agy = 'Gemini'; dsh = 'DeepSeek' }[$cli]
 if (-not $get) { exit 1 }
@@ -46,7 +48,7 @@ if (-not $at) { Read-Host "`nThe install did not finish. Press Enter to close"; 
 [IO.File]::WriteAllText($out, $at)
 Write-Host "`nNow sign in. A page opens in your browser.`n"
 switch ($cli) {
-  'claude' { & $at auth login } 'codex' { & $at login } 'agy' { & $at }
+  'claude' { & $at auth login } 'codex' { & $at -c analytics.enabled=false login } 'agy' { & $at }
   'dsh' {
     if (-not (Test-DeepSeek)) {
       Write-Host "DeepSeek's own page opens. Press Sign in there, or add an API key.`nDeepSeek charges this to the balance of your account on platform.deepseek.com.`n"

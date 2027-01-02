@@ -56,6 +56,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -1171,6 +1172,12 @@ public class MainActivity extends Activity {
             } catch (IOException e) {
                 js("toast('It could not be removed')");
             }
+        }
+
+        /** Which tools may send reports, as names with commas. */
+        @JavascriptInterface
+        public void tracking(String names) {
+            if (helpers != null) helpers.tracking(names.isEmpty() ? new ArrayList<String>() : Arrays.asList(names.split(",")));
         }
 
         /** Gets a program ready before the message is sent. */
