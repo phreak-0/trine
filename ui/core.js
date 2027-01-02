@@ -151,17 +151,27 @@ const LOCAL_MODELS = Host.kind === 'android' ? [
   { id: 'qwen-0.8b', name: 'Qwen 3.5 Mini', by: 'Alibaba', repo: 'unsloth/Qwen3.5-0.8B-GGUF', file: 'Qwen3.5-0.8B-Q4_0.gguf', mb: 507, ram: 3, q: .5, about: 'The quickest and lightest. Short questions and simple rewriting' },
   { id: 'qwen-2b', name: 'Qwen 3.5 Small', by: 'Alibaba', repo: 'unsloth/Qwen3.5-2B-GGUF', file: 'Qwen3.5-2B-Q4_0.gguf', mb: 1215, ram: 4, q: .62, about: 'A good balance for everyday questions' },
   { id: 'gemma-e2b', name: 'Gemma 4 Mobile', by: 'Google', repo: 'unsloth/gemma-4-E2B-it-qat-mobile-GGUF', file: 'gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf', mb: 2186, ram: 6, q: .74, about: 'Made for phones. The best answers here, and good with languages' },
+  { id: 'deepseek-1.5b', name: 'DeepSeek R1 1.5B', by: 'DeepSeek', repo: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-1.5B-GGUF', file: 'DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf', mb: 1117, ram: 4, q: .58, think: true, side: true, about: 'Thinks before it answers. Good for math and puzzles' },
+  { id: 'qwen-2b-open', name: 'Qwen 3.5 Small, uncensored', by: 'huihui-ai', repo: 'mradermacher/Huihui-Qwen3.5-2B-abliterated-GGUF', file: 'Huihui-Qwen3.5-2B-abliterated.Q4_K_M.gguf', mb: 1270, ram: 4, q: .58, open: true, side: true, about: 'The same small model without its refusals' },
+  { id: 'deepseek-1.5b-open', name: 'DeepSeek R1 1.5B, uncensored', by: 'huihui-ai', repo: 'mradermacher/DeepSeek-R1-Distill-Qwen-1.5B-abliterated-GGUF', file: 'DeepSeek-R1-Distill-Qwen-1.5B-abliterated.Q4_K_M.gguf', mb: 1117, ram: 4, q: .54, think: true, open: true, side: true, about: 'Thinks before it answers, without its refusals' },
+  { id: 'qwen-4b-open', name: 'Qwen 3.5 4B, uncensored', by: 'huihui-ai', repo: 'mradermacher/Huihui-Qwen3.5-4B-abliterated-GGUF', file: 'Huihui-Qwen3.5-4B-abliterated.Q4_K_M.gguf', mb: 2710, ram: 8, q: .72, open: true, side: true, about: 'The best of these, for phones with 8 GB of memory or more' },
 ] : [
   { id: 'qwen-4b', name: 'Qwen 3.5 4B', by: 'Alibaba', repo: 'unsloth/Qwen3.5-4B-GGUF', file: 'Qwen3.5-4B-Q4_K_M.gguf', mb: 2741, ram: 8, q: .78, about: 'Light and quick, for laptops without a graphics card' },
   { id: 'qwen-9b', name: 'Qwen 3.5 9B', by: 'Alibaba', repo: 'unsloth/Qwen3.5-9B-GGUF', file: 'Qwen3.5-9B-Q4_K_M.gguf', mb: 5681, ram: 12, q: .9, about: 'A strong all-rounder for writing, code and languages' },
   { id: 'gemma-12b', name: 'Gemma 4 12B', by: 'Google', repo: 'unsloth/gemma-4-12B-it-qat-GGUF', file: 'gemma-4-12B-it-qat-UD-Q4_K_XL.gguf', mb: 6716, ram: 16, q: .95, about: 'Better writing and reasoning. Best with a graphics card' },
   { id: 'qwen-35b', name: 'Qwen 3.6 35B', by: 'Alibaba', repo: 'unsloth/Qwen3.6-35B-A3B-GGUF', file: 'Qwen3.6-35B-A3B-UD-Q4_K_M.gguf', mb: 22135, ram: 32, q: 1.1, about: 'The strongest here, for powerful computers' },
+  { id: 'gpt-oss-20b', name: 'GPT-OSS 20B', by: 'OpenAI', repo: 'unsloth/gpt-oss-20b-GGUF', file: 'gpt-oss-20b-Q4_K_M.gguf', mb: 11600, ram: 16, q: .94, side: true, think: true, about: 'The open model of OpenAI. Quick for its size' },
+  { id: 'deepseek-8b', name: 'DeepSeek R1 8B', by: 'DeepSeek', repo: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF', file: 'DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf', mb: 5030, ram: 10, q: .86, side: true, think: true, about: 'Thinks before it answers. Strong at math, logic and code' },
+  { id: 'deepseek-8b-open', name: 'DeepSeek R1 8B, uncensored', by: 'mradermacher', repo: 'mradermacher/DeepSeek-R1-0528-Qwen3-8B-heretic-GGUF', file: 'DeepSeek-R1-0528-Qwen3-8B-heretic.Q4_K_M.gguf', mb: 5030, ram: 10, q: .84, side: true, think: true, open: true, about: 'The same model without its refusals' },
+  { id: 'deepseek-32b-open', name: 'DeepSeek R1 32B, uncensored', by: 'bartowski', repo: 'bartowski/DeepSeek-R1-Distill-Qwen-32B-abliterated-GGUF', file: 'DeepSeek-R1-Distill-Qwen-32B-abliterated-Q4_K_M.gguf', mb: 19850, ram: 32, q: .97, side: true, think: true, open: true, about: 'Larger and slower. Best with a strong graphics card' },
+  { id: 'qwen-9b-open', name: 'Qwen 3.5 9B, uncensored', by: 'lukey03', repo: 'electricpipelines/Qwen3.5-9B-abliterated-GGUF', file: 'Qwen3.5-9B-abliterated-Q4_K_M.gguf', mb: 5627, ram: 12, q: .87, side: true, open: true, about: 'An all-rounder without its refusals' },
 ];
 const LOCAL_CONTEXT = Host.kind === 'android' ? 4096 : 16384;
 const localUrl = m => `https://huggingface.co/${m.repo}/resolve/main/${m.file}`;
 /** Devices report a little less memory than they are sold with. */
 const localFits = (m, ram) => !ram || ram / 1024 >= m.ram * .85;
-const localPick = ram => LOCAL_MODELS.findLast(m => localFits(m, ram)) || LOCAL_MODELS[0];
+/** The one to suggest: a general model, never one that only thinks long or has its refusals removed. */
+const localPick = ram => LOCAL_MODELS.findLast(m => !m.side && localFits(m, ram)) || LOCAL_MODELS[0];
 /** Keeps the newest messages that fit, and short notes of the rest. Moves in steps, so the model can reuse what it has read. */
 function fitLocal(ctx, room = LOCAL_CONTEXT * .55) {
   const size = l => l.reduce((n, m) => n + estMsg(m), 0) + est(ctx.system || '') + est(ctx.memory || '');
@@ -176,12 +186,21 @@ const PROVIDERS = {
   anthropic: { name: 'Claude', family: 'claude', kind: 'api', color: '#d97a53', site: 'https://claude.ai/', keys: 'https://platform.claude.com/settings/keys', defaults: { fast: 'claude-haiku-5-5', best: 'claude-opus-5-6' } },
   openai: { name: 'ChatGPT', family: 'chatgpt', kind: 'api', color: '#2fa37c', site: 'https://chatgpt.com/', keys: 'https://platform.openai.com/api-keys', defaults: { fast: 'gpt-6-luna', best: 'gpt-6.2-astra' } },
   google: { name: 'Gemini', family: 'gemini', kind: 'api', color: '#4c8df0', site: 'https://gemini.google.com/app', keys: 'https://aistudio.google.com/apikey', defaults: { fast: 'gemini-3.5-flash-lite', best: 'gemini-3.8-flash' } },
-  'claude-cli': { name: 'Claude', family: 'claude', kind: 'cli', cli: 'claude', color: '#d97a53', plan: 'Claude plan', defaults: { fast: 'haiku', best: 'opus' } },
+  deepseek: { name: 'DeepSeek', family: 'deepseek', kind: 'api', color: '#6f86ff', site: 'https://chat.deepseek.com/', keys: 'https://platform.deepseek.com/api_keys', defaults: { fast: 'deepseek-flash', best: 'deepseek-v4-pro' } },
+  'claude-cli': { name: 'Claude', family: 'claude', kind: 'cli', cli: 'claude', color: '#d97a53', plan: 'Claude plan', defaults: { fast: 'Haiku', best: 'Opus' } },
   'codex-cli': { name: 'ChatGPT', family: 'chatgpt', kind: 'cli', cli: 'codex', color: '#2fa37c', plan: 'ChatGPT plan', defaults: { fast: 'Quick thinking', best: 'Full thinking' } },
   'agy-cli': { name: 'Gemini', family: 'gemini', kind: 'cli', cli: 'agy', color: '#4c8df0', plan: 'Google account', defaults: { best: 'Antigravity' } },
+  'dsh-cli': { name: 'DeepSeek', family: 'deepseek', kind: 'cli', cli: 'dsh', color: '#6f86ff', plan: 'DeepSeek account', defaults: { fast: 'V4.1 Flash', best: 'V4 Pro' } },
   device: { name: 'Local AI', family: 'local', kind: 'compat', color: '#9a86c8', defaults: {} },
   local: { name: 'Local', family: 'local', kind: 'compat', color: '#9a86c8', defaults: {} },
   custom: { name: 'Custom', family: 'custom', kind: 'compat', color: '#c5a24a', defaults: {} },
+};
+
+/** Models that Auto does not pick, for choosing by hand. With a key, the service's own list is used instead. */
+const MORE = {
+  'claude-cli': [['sonnet', 'Claude Sonnet'], ['fable', 'Claude Fable']],
+  'codex-cli': [['gpt-6.3-astra', 'GPT-6.3 Astra'], ['gpt-6.2-sol', 'GPT-6.2 Sol'], ['gpt-6.1-sol', 'GPT-6.1 Sol'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6-luna', 'GPT-6 Luna']],
+  'agy-cli': [['gemini-3.8-flash-high', 'Gemini 3.8 Flash'], ['gemini-3.1-pro-high', 'Gemini 3.1 Pro'], ['gemini-4-carbon-high', 'Gemini 4 Carbon'], ['gemini-4-neon-xhigh', 'Gemini 4 Neon']],
 };
 
 class ProviderError extends Error {
@@ -192,7 +211,7 @@ function toError(name, status, text) {
   let m = text;
   try { let j = JSON.parse(text); if (Array.isArray(j)) j = j[0]; m = j.error?.message || j.message || (typeof j.error === 'string' ? j.error : text); } catch {}
   m = String(m).trim().slice(0, 400);
-  const limit = status === 429 || status === 402 || /quota|credit balance|billing|rate.?limit|usage limit/i.test(m);
+  const limit = status === 429 || status === 402 || /quota|credit balance|insufficient.?balance|billing|rate.?limit|usage limit/i.test(m);
   const kind = limit ? 'limit' : status === 401 || status === 403 || /api key not valid/i.test(m) ? 'auth' : status >= 500 ? 'down' : 'bad';
   const lead = { limit: `${name} has reached its limit.`, auth: `${name} rejected the key.`, down: `${name} is having trouble right now.`, bad: `${name} could not answer.` }[kind];
   return new ProviderError(`${lead} ${m}`.trim(), kind, status);
@@ -288,7 +307,7 @@ function parseEvent(kind, json) {
   return out;
 }
 
-const BASES = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1', google: 'https://generativelanguage.googleapis.com' };
+const BASES = { anthropic: 'https://api.anthropic.com', openai: 'https://api.openai.com/v1', google: 'https://generativelanguage.googleapis.com', deepseek: 'https://api.deepseek.com' };
 const baseOf = (pid, S) => (pid === 'local' ? S.local.url : pid === 'custom' ? S.custom.url : S.endpoints?.[pid] || BASES[pid]).replace(/\/+$/, '');
 const shapeOf = pid => (pid === 'anthropic' || pid === 'google' ? pid : 'openai');
 
@@ -309,7 +328,7 @@ async function ask(engine, ctx, { S, keys, signal, onDelta, onThink, onStep, onF
     const began = Date.now(); try { device = await Host.local.start(engine.file, LOCAL_CONTEXT); } catch (e) { throw new ProviderError(e.message, 'down'); }
     if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
     if (Date.now() - began > 800) onStep?.(`Opened ${engine.name}`);
-    ctx = fitLocal({ ...ctx, messages: ctx.messages.map(m => ({ ...m, images: undefined })) });
+    ctx = fitLocal({ ...ctx, messages: ctx.messages.map(m => ({ ...m, images: undefined })) }, LOCAL_CONTEXT * (engine.think ? .35 : .55));
   }
   let text = '', error = '';
   const add = d => { if (d) { text += d; onDelta?.(d, text); } };
@@ -348,6 +367,11 @@ async function ask(engine, ctx, { S, keys, signal, onDelta, onThink, onStep, onF
       } else if (j.type === 'turn.completed') { usage.in = j.usage?.input_tokens || 0; usage.cached = j.usage?.cached_input_tokens || 0; usage.out = j.usage?.output_tokens || 0; }
       else if (j.type === 'turn.failed' || j.type === 'error') error = j.error?.message || j.message || 'Codex stopped early.';
       else if (j.type === 'trine') onStep?.(j.step);
+      else if (j.type === 'thinking') think((thought ? '\n\n' : '') + (j.text || ''));                                                     // DeepSeek Harness
+      else if (j.type === 'text') add((text ? '\n\n' : '') + (j.text || ''));
+      else if (j.type === 'tool_call') used(/bash|shell|pwsh|run_code/.test(j.tool) ? 'Bash' : j.tool === 'web_search' ? 'web search' : j.tool || 'tool', { command: j.input?.command || j.input?.code, ...j.input });
+      else if (j.type === 'status') { const u = j.usage; if (u) { usage.in += u.inputTokens || 0; usage.out += u.outputTokens || 0; usage.cached += u.cacheReadTokens || 0; } }
+      else if (j.type === 'final') { if (!text) whole = j.text || ''; const x = j.reason; if (x && x.kind !== 'completed' && !text && !whole) error = x.error?.message || x.message || `DeepSeek stopped: ${x.kind || 'no reason given'}`; }
       else if (j.method) {                                                                                                              // Codex, kept open
         const x = j.params || {}, it = x.item || {};
         if (j.method === 'item/agentMessage/delta') { add((text && piece !== x.itemId ? '\n\n' : '') + x.delta); piece = x.itemId; }
@@ -367,11 +391,11 @@ async function ask(engine, ctx, { S, keys, signal, onDelta, onThink, onStep, onF
     const read = lineReader(event);
     await Host.cli({ name: p.cli, tier: engine.tier, prompt, signal, onText: read, act, images, live, next }); read('\n');
     if (text) error = ''; else if (!error) add((whole || raw).trim());
-    if (error) throw toError(p.name, /log ?in|authenticat/i.test(error) ? 401 : 400, error);
+    if (error) throw toError(p.name, /log ?in|sign(?:ed)?[ -]?(?:in|out)|authenticat|credential/i.test(error) ? 401 : 400, error);
   } else {
     const shape = shapeOf(engine.provider);
     const req = buildRequest(shape, { ...ctx, key: device ? device.key : keys[engine.provider], base: device ? device.url : baseOf(engine.provider, S), model: engine.model, maxOut, think: !!onThink,
-      extra: device && { max_tokens: Math.min(maxOut || 1e9, Math.floor(LOCAL_CONTEXT * .35)), chat_template_kwargs: { enable_thinking: !!S.device.think } } });
+      extra: device && { max_tokens: Math.min(maxOut || 1e9, Math.floor(LOCAL_CONTEXT * (engine.think ? .6 : .35))), chat_template_kwargs: { enable_thinking: !!S.device.think } } });
     const read = lineReader(l => {
       if (!l.startsWith('data:')) return;
       const d = l.slice(5).trim(); if (!d || d === '[DONE]') return;
@@ -408,7 +432,7 @@ async function listModels(pid, S, key) {
   if (pid === 'google') return (j.models || []).filter(m => m.supportedGenerationMethods?.includes('generateContent')).map(m => m.name.replace('models/', '')).filter(isChatModel);
   return (j.data || []).map(m => m.id).filter(id => pid === 'local' || pid === 'custom' ? !/embed/i.test(id) : isChatModel(id));
 }
-const isChatModel = id => /^(claude|gpt-\d|gemini|o\d|chat-latest)/i.test(id) && !/audio|realtime|transcribe|tts|image|embed|search|instruct|codex|live|moderation|computer|robotics|native|cyber|rosalind|veo|omni/i.test(id);
+const isChatModel = id => /^(claude|gpt-\d|gemini|o\d|chat-latest|deepseek)/i.test(id) && !/audio|realtime|transcribe|tts|image|embed|search|instruct|codex|live|moderation|computer|robotics|native|cyber|rosalind|veo|omni/i.test(id);
 
 const versionOf = id => { const m = /(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(id); return m ? +m[1] + (+m[2] || 0) / 100 : 0; };
 /** Newest small model for speed, newest large one for quality. */
@@ -417,6 +441,7 @@ function pickTiers(pid, ids) {
   const rules = {
     anthropic: { fast: [/haiku/], best: [/opus/, /sonnet/] },
     openai: { fast: [/luna|nano/, /mini|terra/], best: [/astra/, /sol/, /^gpt-\d+(\.\d+)?$/] },
+    deepseek: { fast: [/flash/, /chat/], best: [/pro/, /reasoner/] },
     // Google's largest models may need billing, so the free-friendly Flash is the default.
     google: { fast: [/flash-lite/], best: [/flash(?!-lite)/, /pro|argon/] },
   }[pid];
@@ -438,6 +463,7 @@ const SKILL = {
   claude: { quick: .9, code: .95, reason: .93, write: .95, translate: .92, long: .92, vision: .9 },
   chatgpt: { quick: .9, code: .92, reason: .95, write: .9, translate: .92, long: .92, vision: .92 },
   gemini: { quick: .9, code: .88, reason: .93, write: .87, translate: .93, long: .95, vision: .94 },
+  deepseek: { quick: .88, code: .91, reason: .92, write: .86, translate: .9, long: .9, vision: .3 },
   local: { quick: .74, code: .55, reason: .5, write: .6, translate: .6, long: .45, vision: .3 },
   custom: { quick: .85, code: .85, reason: .85, write: .82, translate: .85, long: .8, vision: .5 },
 };
@@ -469,7 +495,7 @@ function engines(S, keys, clis) {
   for (const [pid, p] of Object.entries(PROVIDERS)) {
     if (S.off?.[pid]) continue;
     if (pid === 'device') {
-      for (const m of LOCAL_MODELS) if (S.device?.have?.[m.id]) out.push({ id: 'device/' + m.id, provider: pid, family: p.family, tier: 'best', model: Host.kind === 'android' ? 'On this phone, offline' : 'On this computer, offline', name: m.name, color: p.color, kind: p.kind, single: true, file: m.file, q: m.q, main: S.device.model === m.id });
+      for (const m of LOCAL_MODELS) if (S.device?.have?.[m.id]) out.push({ id: 'device/' + m.id, provider: pid, family: p.family, tier: 'best', model: Host.kind === 'android' ? 'On this phone, offline' : 'On this computer, offline', name: m.name, color: p.color, kind: p.kind, single: true, file: m.file, q: m.q, think: m.think, main: S.device.model === m.id });
       continue;
     }
     const ready = p.kind === 'cli' ? clis.includes(p.cli) && S.plans?.[pid] : p.kind === 'api' ? !!keys[pid] : pid === 'local' ? S.local.on : !!(S.custom.url && S.custom.model);
@@ -478,6 +504,8 @@ function engines(S, keys, clis) {
     const name = pid === 'custom' ? S.custom.name || 'Custom' : p.name;
     const tiers = m.fast && m.best && m.fast !== m.best ? ['fast', 'best'] : ['best'];
     for (const tier of tiers) if (m[tier] || m.fast) out.push({ id: `${pid}/${tier}`, provider: pid, family: p.family, tier, model: m[tier] || m.fast, name, color: p.color, kind: p.kind, single: tiers.length === 1, plan: p.plan });
+    const used = tiers.map(t => m[t]), more = p.kind === 'cli' ? MORE[pid] || [] : p.kind === 'api' ? (S.lists?.[pid] || []).filter(x => !used.includes(x)).slice(0, 12).map(x => [x, x]) : [];
+    for (const [id, title] of more) out.push({ id: `${pid}/m:${id}`, provider: pid, family: p.family, tier: p.kind === 'cli' ? 'm:' + id : 'best', model: p.kind === 'cli' ? title : id, name: title, color: p.color, kind: p.kind, single: true, plan: p.plan, extra: true });
   }
   return out;
 }
@@ -493,10 +521,11 @@ function rank(list, c, { S, speed = {}, learned = {}, resting = {}, last = null,
     const w = Math.max(.04, Math.min(.92, (1 - c.difficulty) * .75 * 2 * S.balance));
     let score = quality * (1 - w) + fastness * w;
     if (S.prefer?.[c.task] === e.family) score += .3;
-    if (S.preferPlan && e.kind === 'cli') score += .12;
+    if (S.preferPlan && e.kind === 'cli' && e.family !== 'deepseek') score += .12;          // DeepSeek's account pays per use
+    if (e.extra) score -= 30;                  // only when chosen by hand, or when nothing else is left
     if (last === e.id) score += .02;           // staying put keeps the provider's cache warm
     if ((resting[e.provider] || 0) > now) score -= 5;
-    if (images && (e.kind === 'cli' && !seesImages(e) || e.provider === 'device')) score -= 10;
+    if (images && (e.kind === 'cli' && !seesImages(e) || e.provider === 'device' || e.family === 'deepseek')) score -= 10;
     if (e.provider === 'device') score -= (S.device.auto ? 0 : 3) + (e.main ? 0 : 1);          // the backup, unless the user wants it first
     else if (offline && e.provider !== 'local') score -= 20;
     return { ...e, score, secs };
@@ -718,7 +747,7 @@ async function linkOpen(code, id, body, newer) {
    A small note on GitHub says what the newest version is. It counts only with
    the signature of the key that also signs the Android app, so nobody else can
    offer an update, even with access to the page. */
-const VERSION = '5.2', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
+const VERSION = '6.0', REPO = 'https://github.com/phreak-0/trine', NOTE = 'https://raw.githubusercontent.com/phreak-0/trine/main/update.json';
 const UPDATE_KEY = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAv0S2TJhm8af6LeMgWxJ3zWbHGvS6J+9+JO0c8YQevViJtXHAYeA1Jpq9vwrPOELBl4+qsEVYRKujIbetXhYByphhxQ0gS32jSZSgPHeY6iV0F+Vx9iMl4e5C8gtVilXvaTzrHOH6L7vEUJsSAX1SHT6sWUaDuM56TG8JFKO8+zU86eyM/M+tmYwaxZcqpfYNffdfiHMhQ+89tbW1qIVToe8aoP+urem6B3VbMpyOy6o7Hm5h2OfblAPpCIxKWmA+jIl2SbXfr/oNSW5NkoJhxtWwGWWbRnNGI5nlHHMBUiG3gKjBzineW1g+eu39DYVoi1SyoKo2qGCK3SPd054u/FpcZgAhVnftAbL1PwkVgkx64QAczeFSdm1eLww0fBepNCl34j1kP0HEHu33DlOPJmdYa6YFzHioIBadg1yVwu+6uxfhTZPnvxwfe8Z8o5jCEGQGyTnOy/QBlfwzZex0CGRa3e+wmtsBhzd/HCFEKuyUWiWQZ+EVUiCrOLQgmPWbAgMBAAE=';
 const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 async function readNote(text, key = UPDATE_KEY) {
@@ -758,6 +787,19 @@ function importClaude(list) {
       return { role, text, at: Date.parse(m.created_at) || 0, ...(role === 'assistant' ? { by: 'Claude', family: 'claude' } : {}) };
     }).filter(m => m.text),
   }));
+}
+/** DeepSeek's export: one file for each chat, as a tree of messages. Older exports look like ChatGPT's, with other parts inside. */
+const deepSaid = (m, kind) => (m?.fragments || []).filter(f => f.type === kind).map(f => f.content).join('\n\n');
+function importDeepSeek(c) {
+  const all = new Map((c.messages || []).map(m => [m.id, m])), chain = [], seen = new Set();
+  let id = all.has(c.current_message_id) ? c.current_message_id : Math.max(-1, ...all.keys());
+  while (all.has(id) && !seen.has(id)) { seen.add(id); chain.unshift(all.get(id)); id = all.get(id).parent_id; }
+  const messages = chain.map(m => { const user = m.role === 'USER'; return { role: user ? 'user' : 'assistant', text: clean(deepSaid(m, user ? 'REQUEST' : 'RESPONSE')), at: Date.parse(m.inserted_at) || 0, ...(user ? {} : { by: 'DeepSeek', family: 'deepseek' }) }; }).filter(m => m.text);
+  return { key: 'deepseek:' + c.id, title: c.title || messages[0]?.text.slice(0, 60) || 'DeepSeek chat', source: 'deepseek', at: messages.at(-1)?.at || Date.parse(c.inserted_at) || 0, messages };
+}
+function importDeepSeekOld(c) {
+  const at = {}, list = Object.entries(c.mapping).filter(([, n]) => n.message).map(([k, n], i) => { at[k] = i; return { id: i, up: n.parent, role: deepSaid(n.message, 'REQUEST') ? 'USER' : 'ASSISTANT', inserted_at: n.message.inserted_at, fragments: n.message.fragments }; });
+  return importDeepSeek({ ...c, messages: list.map(m => ({ ...m, parent_id: at[m.up] ?? null })) });
 }
 /** Google's export has prompts and answers but no chat boundaries, so they are grouped by day. */
 function importGemini(list) {
@@ -833,6 +875,8 @@ function importJson(j) {
   if (j?.trine === 1) return { backup: j };
   const list = Array.isArray(j) ? j : j?.conversations || [];
   const first = list[0] || {};
+  if (j?.messages?.[0]?.fragments) return { chats: [importDeepSeek(j)] };
+  if (list.some(c => Object.values(c.mapping || {}).some(n => n.message?.fragments))) return { chats: list.filter(c => c.mapping).map(importDeepSeekOld) };
   if (list.some(c => c.mapping)) return { chats: importChatGPT(list) };
   if (list.some(c => c.chat_messages)) return { chats: importClaude(list) };
   if (first.header !== undefined && first.time) return { chats: importGemini(list) };
@@ -864,7 +908,7 @@ async function readZip(blob) {
 async function importFiles(files) {
   const chats = []; let backup = null;
   for (const f of files) {
-    const inside = /\.zip$/i.test(f.name) ? (await readZip(f)).filter(x => /(^|\/)(conversations[^/]*|my ?activity|[^/]*activit[^/]*)\.json$/i.test(x.name) || /gemini[^/]*\/[^/]+\.json$/i.test(x.name) || /activit[^/]*\.html$/i.test(x.name)) : [f];
+    const inside = /\.zip$/i.test(f.name) ? (await readZip(f)).filter(x => /(^|\/)(conversations[^/]*|my ?activity|[^/]*activit[^/]*)\.json$/i.test(x.name) || /gemini[^/]*\/[^/]+\.json$/i.test(x.name) || /(^|\/)chat_sessions\/[^/]+\.json$/i.test(x.name) || /activit[^/]*\.html$/i.test(x.name)) : [f];
     for (const x of inside) {
       const t = await x.text(); if (/\.html$/i.test(x.name)) { chats.push(...importGeminiHtml(t)); continue; }
       let j; try { j = JSON.parse(t); } catch { continue; }
@@ -1163,4 +1207,4 @@ async function pcTask(goal, pc, { signal, most = 60, settle = 650, sleep = ms =>
   throw new Error('This took too many steps, so it stopped here.');
 }
 
-if (typeof module !== 'undefined') module.exports = { importTalk, openFirst, calm, stirred, deviceIntent, deviceNamed, controlRule, controlBlock, withoutBlock, newer, readNote, VERSION, pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };
+if (typeof module !== 'undefined') module.exports = { importJson, importDeepSeek, MORE, LOCAL_MODELS, localPick, importTalk, openFirst, calm, stirred, deviceIntent, deviceNamed, controlRule, controlBlock, withoutBlock, newer, readNote, VERSION, pairKeys, pairPrint, pairEnd, skillCommand, skillHead, skillId, findSkills, skillPrompt, pcPlan, pcTask, LOCAL_MODELS, localFits, localPick, localUrl, fitLocal, deviceNotes, Library, seal, unseal, newCode, PROVIDERS, buildRequest, parseEvent, toError, lineReader, pickTiers, isChatModel, classify, engines, rank, est, buildContext, cutPoint, compact, usable, importJson, readZip, markdown, inline, flatPrompt, versionOf };

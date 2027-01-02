@@ -24,7 +24,7 @@ const ICONS = {
   tool: 'M14.500 5.200a4.500 4.500 0 0 0-5.700 5.700L4 15.700 8.300 20l4.800-4.800a4.500 4.500 0 0 0 5.700-5.700L16 12.300 11.700 8z',
   chip: 'M7 7h10v10H7zM10 10h4v4h-4zM9.500 7V4M14.500 7V4M9.500 20v-3M14.500 20v-3M7 9.500H4M7 14.500H4M20 9.500h-3M20 14.500h-3',
   skill: 'M12 3.500l2.300 5.700 5.700 2.300-5.700 2.300L12 19.500l-2.300-5.700L4 11.500l5.700-2.300zM19 3v3M17.500 4.500h3', pc: 'M4 5h16v11H4zM9 20h6M12 16v4', keyboard: 'M3.500 7h17v10h-17zM7 10h.01M10.300 10h.01M13.600 10h.01M17 10h.01M8 14h8', folder: 'M4 7V5.500h5l2 2h9V18.500H4z',
-  plus: 'M12 5v14M5 12h14', menu: 'M4 7h16M4 12h10M4 17h16', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 20 20', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z',
+  plus: 'M12 5v14M5 12h14', side: 'M5 5h14a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14', chevron: 'M7 10l5 5 5-5', menu: 'M4 7h16M4 12h10M4 17h16', search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2 20 20', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4zM9 14.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z',
   more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', stop: 'M8 8h8v8H8z', close: 'M7 7l10 10M17 7 7 17', check: 'M5 12.5 10 17l9-10',
   copy: 'M9 9h10v11H9zM5 15V4h10', retry: 'M19 12a7 7 0 1 1-2.2-5.1L19 9M19 4v5h-5', trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', pen: 'M5 19l1-4L16 5l3 3L9 18z', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', clip: 'M19 11l-7.5 7.5a4.5 4.5 0 0 1-6.4-6.4L13 4.300a3 3 0 0 1 4.200 4.200l-7.600 7.600a1.500 1.500 0 0 1-2.100-2.100L14 7.500',
   out: 'M13 5h6v6M19 5l-9 9M17 14v5H5V7h5', notes: 'M6 4h12v16H6zM9 9h6M9 13h6M9 17h3', save: 'M12 4v11M7 11l5 5 5-5M5 20h14', user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM5 20c.6-4 3.200-6 7-6s6.400 2 7 6', key: 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12.500 19 4.500M16 7.500l2.500 2.500', route: 'M5 5h4c5 0 3 14 8 14h2M16 16l3 3-3 3M13 5h6M16 2l3 3-3 3', look: 'M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16', chart: 'M6 20v-7M12 20V5M18 20v-10', box: 'M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8', app: 'M5 5h14v14H5z', phone: 'M8 3h8a1.500 1.500 0 0 1 1.500 1.500v15A1.500 1.500 0 0 1 16 21H8a1.500 1.500 0 0 1-1.500-1.500v-15A1.500 1.500 0 0 1 8 3zM11 18h2', file: 'M7 3h7l4 4v14H7zM14 3v4h4', mic: 'M12 3.500a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3zM6 11.500a6 6 0 0 0 12 0M12 17.500V21', sound: 'M5 9.500v5h3.500L13 18.500v-13L8.500 9.500zM16.500 9a4.500 4.500 0 0 1 0 6M18.800 6.500a8 8 0 0 1 0 11', back: 'M14.500 5.500 8 12l6.500 6.500', next: 'M9.500 5.500 16 12l-6.500 6.500', spark: 'M12 3.500c.7 4.700 3.100 7.100 7.800 7.800-4.700.7-7.100 3.100-7.800 7.800-.7-4.700-3.100-7.100-7.800-7.800 4.700-.7 7.100-3.100 7.800-7.800z', chats: 'M4 5h12v9H9l-3.500 3V14H4zM9 17.500h6.500L19 20.500V17.500h1V9',
@@ -44,7 +44,7 @@ const DEFAULTS = { hands: false,
   name: '', instructions: '', enter: true, model: 'auto', balance: .5, preferPlan: true, failover: true, offlineLocal: true, prefer: {}, off: {},
   memory: { on: true, limit: 3000, by: 'device', recall: true }, link: { on: false, code: '', address: '' }, met: false, models: {}, plans: {}, endpoints: {},
   device: { have: {}, model: '', auto: false, think: false }, local: { on: false, url: 'http://localhost:11434/v1' }, custom: { name: '', url: '', model: '' },
-  look: { mode: 'auto', theme: 'graphite', accent: '', colors: ['#0d2b33', '#1f6b70', '#d9a35f', '#f2d6a2'], wall: 'plain', blur: 14, tint: 28, dim: 1, size: 16, lens: true, motion: true }, think: true, saver: true, asked: {}, act: { on: false, scope: 'folder', commands: false, ok: false }, v: 2,
+  lists: {}, look: { side: true, mode: 'auto', theme: 'black', glow: 'grey', accent: '', colors: ['#0d2b33', '#1f6b70', '#d9a35f', '#f2d6a2'], wall: 'plain', blur: 14, tint: 28, dim: 1, size: 16, lens: true, motion: true }, think: true, saver: true, asked: {}, act: { on: false, scope: 'folder', commands: false, ok: false }, v: 2,
 };
 const mix = (d, s) => { const o = { ...d }; for (const k in s || {}) o[k] = s[k] && typeof s[k] === 'object' && !Array.isArray(s[k]) && d[k] ? mix(d[k], s[k]) : s[k]; return o; };
 let S = DEFAULTS, keys = {}, index = [], usage = {}, meta = { speed: {}, learned: {} }, clis = [], available = {}, gone = {}, drafts = {}, linked = [];
@@ -78,24 +78,24 @@ const ready = () => {
 
 /* ------------------------------------------------------------ look */
 const THEMES = {
+  black: { name: 'Black', dark: ['#000', '#000', '#000', '#000'], light: ['#fff', '#fff', '#fff', '#fff'], accent: '#ededed', plain: true },
   graphite: { name: 'Graphite', dark: ['#141415', '#1f1f21', '#2c2c2f', '#3b3b3f'], light: ['#fafafa', '#efeff0', '#e2e2e4', '#f4f4f5'], accent: ['#ededed', '#171717'] },
   tide: { name: 'Tide', dark: ['#0a2229', '#14474f', '#2f8583', '#e0b071'], light: ['#cfe6e4', '#8cc4c0', '#e8c795', '#fbeccf'], accent: '#efb05c' },
   ember: { name: 'Ember', dark: ['#26100d', '#5e2118', '#b04a2a', '#eda75a'], light: ['#fbe3d2', '#f0ab85', '#f3cf97', '#fff2d9'], accent: '#f08a5d' },
   moss: { name: 'Moss', dark: ['#101d12', '#29452b', '#64803f', '#d5d08a'], light: ['#e3ecd2', '#a9c48b', '#e2dfa0', '#f8f6da'], accent: '#a9cf6b' },
   lagoon: { name: 'Lagoon', dark: ['#07182f', '#0f3f70', '#2380b0', '#9adbe0'], light: ['#d8eaf8', '#8fc0e6', '#b6e3e6', '#f1fbf8'], accent: '#4fb0e8' },
   berry: { name: 'Berry', dark: ['#260b1a', '#5b1a3a', '#a8415c', '#f0a899'], light: ['#fae0e4', '#eaa3b2', '#f5cdbd', '#fff1e8'], accent: '#f0788f' },
-  black: { name: 'OLED black', dark: ['#000', '#000', '#000', '#000'], light: ['#fff', '#fff', '#fff', '#fff'], accent: '#5bd0c0', plain: true },
   custom: { name: 'Your colors' },
 };
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const lum = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
 let wallpaper = null;
 function paint() {
-  const L = S.look, th = THEMES[L.theme] || THEMES.graphite;
+  const L = S.look, th = THEMES[L.theme] || THEMES.black;
   const mode = L.theme === 'black' ? 'dark' : L.mode === 'auto' ? (darkQuery.matches ? 'dark' : 'light') : L.mode;
   const colors = L.theme === 'custom' ? L.colors : th[mode];
   root.dataset.mode = mode;
-  root.toggleAttribute('data-black', !!th.plain);
+  root.toggleAttribute('data-black', !!th.plain); root.dataset.glow = L.glow || 'grey';
   root.toggleAttribute('data-still', !L.motion);
   root.dataset.wall = th.plain ? 'none' : L.wall === 'image' && wallpaper ? 'image' : L.wall === 'plain' ? 'none' : 'dunes';
   const st = root.style;
@@ -172,7 +172,7 @@ function applyLens(n) {
   $('#lenses').append(f); n.style.setProperty('--lens', `url(#${L.id})`);
 }
 const lensWatch = new ResizeObserver(es => { if (lensOn()) requestAnimationFrame(() => es.forEach(e => e.target.isConnected && applyLens(e.target))); });
-const lensOn = () => S.look.lens && !root.hasAttribute('data-black') && !root.hasAttribute('data-lite') && !low();
+const lensOn = () => S.look.lens && !root.hasAttribute('data-lite') && !low();
 function lens(n) { lensed.set(n, { id: 'lens' + ++lensN }); lensWatch.observe(n); return n; }
 function lensAll() {
   for (const [n, L] of lensed) {
@@ -186,20 +186,18 @@ let query = '', hits = null, searchRun = 0;
 function buildSide() {
   const input = el('input', { type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats', id: 'q', oninput: e => search(e.target.value) });
   $('#side').append(...[
-    el('div.brand', {}, mark(), el('span', {}, 'Trine'), iconBtn('plus', 'New chat (Alt+N)', () => openChat(null))),
+    el('div.brand', {}, el('span', {}, 'Trine'), iconBtn('side', 'Hide the side panel', () => { if (oneColumn()) document.body.classList.remove('side-open'); else sideShut(true); })),
+    el('button.new', { type: 'button', title: 'Alt+N', onclick: () => openChat(null) }, el('i', {}, icon('plus')), el('span', {}, 'New chat')),
     el('label.search', {}, icon('search'), input),
     el('div', { id: 'list' }),
     el('button.me.local-ai.up', { type: 'button', id: 'upBtn', hidden: true, onclick: () => updateCard() }),
-    Host.local && el('button.me.local-ai', { type: 'button', id: 'localBtn', onclick: () => settings('local') }),
     el('button.me', { type: 'button', id: 'me', onclick: () => settings() })].filter(Boolean));
   drawMe(); drawList(); const list = $('#list'); list.addEventListener('scroll', () => { if (list.scrollTop + list.clientHeight > list.scrollHeight - 600 && list.querySelector('.rest')) { shown += 200; drawList(); } }, { passive: true });
 }
-/** Shows which model is on the device, or how far its download is. */
-function drawLocal() {
-  const b = $('#localBtn'); if (!b) return; const st = status.device, m = LOCAL_MODELS.find(x => x.id === S.device.model);
-  b.replaceChildren(icon('chip'), el('div', {}, el('b', {}, 'Local AI'), el('small', {}, st?.busy ? st.text : m ? `${m.name}, offline` : 'Free, works offline')), icon('next'));
-}
-function drawMe() { drawLocal(); drawUpdate(); $('#me').replaceChildren(el('i.face', { style: 'font-style:normal' }, (S.name || 'T')[0].toUpperCase()), el('b', {}, S.name || 'Settings'), icon('gear')); }
+/** A download of a model shows in the message box, wherever the user is. */
+const drawLocal = () => drawHint();
+const sideShut = on => { S.look.side = !on; saveS(); document.body.classList.toggle('side-shut', on); reshape(); };
+function drawMe() { drawUpdate(); $('#me').replaceChildren(el('i.face', { style: 'font-style:normal' }, (S.name || 'T')[0].toUpperCase()), el('b', {}, S.name || 'Settings'), icon('gear')); document.body.classList.toggle('side-shut', S.look.side === false); }
 async function search(q) {
   query = q.trim().toLowerCase(); hits = null; const run = ++searchRun; drawList(); if (query.length < 2) return;
   await new Promise(r => setTimeout(r, 300)); if (run !== searchRun) return;
@@ -227,8 +225,8 @@ function drawList() {
   if (!rows.length) out.push(el('p.none', {}, query ? 'No chats match.' : index.length ? 'No chats here yet.' : 'Your chats will appear here.'));
   const list = $('#list'), y = list.scrollTop; list.replaceChildren(...out); list.scrollTop = y;
 }
-const famColor = f => ({ claude: '#d97a53', chatgpt: '#2fa37c', gemini: '#4c8df0', local: '#9a86c8', custom: '#c5a24a' }[f] || 'var(--soft)');
-const famName = f => ({ claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', local: 'Local', custom: S.custom.name || 'Custom' }[f] || f);
+const famColor = f => ({ claude: '#d97a53', chatgpt: '#2fa37c', gemini: '#4c8df0', deepseek: '#6f86ff', local: '#9a86c8', custom: '#c5a24a' }[f] || 'var(--soft)');
+const famName = f => ({ claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', deepseek: 'DeepSeek', local: 'Local', custom: S.custom.name || 'Custom' }[f] || f);
 
 /* ------------------------------------------------------------ chats */
 async function getChat(id) { if (cache.has(id)) return cache.get(id); const c = await load('chat-' + id, null); if (c) { if (cache.size > 400) for (const k of cache.keys()) if (k !== chat?.id && !running.has(k)) { cache.delete(k); break; } cache.set(id, c); } return c; }
@@ -263,7 +261,7 @@ const askDelete = (id, title) => islandLocal('Delete this chat?', `“${title}�
 
 function drawThread() {
   const t = $('#thread'); $('#chatMenu').hidden = !chat?.messages.length; document.body.classList.toggle('chat-open', !!chat?.messages.length);
-  if (!chat?.messages.length) return t.replaceChildren(hello());
+  if (!chat?.messages.length) { const n = hello(); document.body.classList.toggle('home', n.classList.contains('home')); return t.replaceChildren(n); } document.body.classList.remove('home');
   const n = chat.messages.length; if (drawn.id !== chat.id || drawn.from >= n) drawn = { id: chat.id, from: Math.max(0, n - PART) };
   t.replaceChildren(...rows(drawn.from, n));
 }
@@ -356,13 +354,14 @@ function hello() {
   if (!S.met) return meet();
   if (!greeting) greet();
   if (!S.signed && (!index.length || !ready().length)) return signIns();
-  const fams = new Set(ready().map(e => e.family)), own = mark(''), box = el('div.hello', {}, own, el('h1', {}, greeting));
+  const fams = new Set(ready().map(e => e.family)), own = mark(''), box = el('div.hello', {}, el('div.title', {}, own, el('h1', {}, greeting)));
   // Each connected AI lights its block.
   own.querySelectorAll('path').forEach((p, i) => { if (fams.has(['claude', 'chatgpt', 'gemini'][i])) p.style.opacity = 1; });
   if (ready().length) {
+    box.classList.add('home');
     const last = [...index].sort((a, b) => b.at - a.at)[0], idea = (title, text, go) => el('button.idea', { type: 'button', onclick: go || (() => { const i = $('#input'); i.value = text; grow(); i.focus(); i.setSelectionRange(text.length, text.length); }) }, title);
     const more = [['Write something', 'Help me write '], ['Explain it simply', 'Explain in simple words: '], canAct ? ['Make a file on this phone', 'Create a file on my phone with '] : ['Find a bug', 'Find and fix the problem in this code:\n'], deviceOn('pc') ? [OWN ? 'Do something on this computer' : 'Do something on my computer', 'On my computer, '] : null, deviceOn('phone') ? [OWN ? 'Do something on my phone' : 'Use an app for me', 'On my phone, open '] : null].filter(Boolean);
-    return box.append(el('div.ideas', {}, last ? idea(`Continue “${last.title}”`, '', () => openChat(last.id)) : null, more.map(x => idea(...x)))), box;
+    return box.append(el('div.ideas', {}, last ? idea(`Continue “${last.title}”`, '', () => openChat(last.id)) : null, more.slice(0, last ? 3 : 4).map(x => idea(...x)))), box;
   }
   const line = (f, name, text, fn, b = 'Connect') => el('div.line', {}, mark(f), el('div', {}, el('b', {}, name), el('small', {}, text)), el('button.btn', { type: 'button', onclick: fn }, b));
   const pc = Host.kind === 'desktop', acc = () => settings('accounts'), mod = () => settings('models');
@@ -371,16 +370,17 @@ function hello() {
     line('claude', 'Claude', pc ? 'Your Claude plan or an API key' : 'API key', pc ? acc : mod),
     line('chatgpt', 'ChatGPT', pc ? 'Your ChatGPT plan or an API key' : 'API key', pc ? acc : mod),
     line('gemini', 'Gemini', 'A free key, made with your Google account', mod),
-    Host.local ? line('local', pc ? 'AI on this computer' : 'AI on this phone', 'Free and offline, no account', () => settings('local'), 'Choose') : null,
-    line('', 'Your previous chats', 'Bring them in from all three', () => settings('history'), 'Bring in')));
+    line('deepseek', 'DeepSeek', pc ? 'Your DeepSeek account or an API key' : 'API key', pc ? acc : mod),
+    Host.local ? line('local', pc ? 'AI on this computer' : 'AI on this phone', 'Free and offline, no account', () => settings('models'), 'Choose') : null,
+    line('', 'Your previous chats', 'Bring them in from your accounts', () => settings('history'), 'Bring in')));
   return box;
 }
 function signIns() {
   const again = () => { if (!chat) drawThread(); }, any = ready().length;
   return el('div.hello', {}, el('h1', {}, greeting), el('p', {}, 'Sign in to your AIs the way you normally do. One is enough to start, and you can add the others later.'),
     el('div.setup', {}, PLANS.map(x => planRow(x, again)).flat(),
-      el('div.line', {}, mark(''), el('div', {}, el('b', {}, 'Your previous chats'), el('small', {}, 'Bring them in from all three')), el('button.btn', { type: 'button', onclick: () => settings('history') }, 'Bring in')),
-      Host.local ? el('div.line', {}, mark('local'), el('div', {}, el('b', {}, Host.kind === 'android' ? 'AI on this phone' : 'AI on this computer'), el('small', {}, LOCAL_MODELS.filter(m => S.device.have[m.id]).map(m => m.name).join(', ') || 'Free and offline, no account')), el('button.btn', { type: 'button', onclick: () => settings('local') }, Object.keys(S.device.have).length ? 'Manage' : 'Choose')) : null,
+      el('div.line', {}, mark(''), el('div', {}, el('b', {}, 'Your previous chats'), el('small', {}, 'Bring them in from your accounts')), el('button.btn', { type: 'button', onclick: () => settings('history') }, 'Bring in')),
+      Host.local ? el('div.line', {}, mark('local'), el('div', {}, el('b', {}, Host.kind === 'android' ? 'AI on this phone' : 'AI on this computer'), el('small', {}, LOCAL_MODELS.filter(m => S.device.have[m.id]).map(m => m.name).join(', ') || 'Free and offline, no account')), el('button.btn', { type: 'button', onclick: () => settings('models') }, Object.keys(S.device.have).length ? 'Manage' : 'Choose')) : null,
       Host.kind === 'android' ? el('div.line', {}, mark('local'), el('div', {}, el('b', {}, 'Your computer'), el('small', {}, 'Use the AIs that are signed in there')), el('button.btn', { type: 'button', onclick: () => settings('computer') }, 'Connect')) : null,
       el('div.line', {}, mark('local'), el('div', {}, el('b', {}, 'Other ways'), el('small', {}, 'Connect an API key')), el('button.btn', { type: 'button', onclick: () => settings('models') }, 'Open'))),
     el('div', { style: 'margin-top:18px' }, el('button.btn' + (any ? '.main' : ''), { type: 'button', onclick: () => { S.signed = true; saveS(); drawThread(); $('#input').focus(); } }, any ? 'Start chatting' : 'Skip for now')));
@@ -390,7 +390,7 @@ function meet() {
   const f = el('input.field', { 'aria-label': 'Your name', placeholder: 'Your name', maxlength: '40', autocomplete: 'given-name' });
   const go = e => { e.preventDefault(); S.name = f.value.trim(); S.met = true; saveS(); document.body.classList.remove('first'); drawMe(); greeting = S.name ? `Hello, ${S.name}` : 'Hello'; drawThread(); lensAll(); };
   setTimeout(() => f.focus(), 60);
-  return el('form.hello.meet', { onsubmit: go }, mark(), el('h1', {}, 'One conversation, every AI'), el('p', {}, 'Claude, ChatGPT, Gemini and local models answer in the same chat and know what the others said. What should Trine call you?'), el('div.join', {}, f, el('button.btn.main', { type: 'submit' }, 'Continue')));
+  return el('form.hello.meet', { onsubmit: go }, mark(), el('h1', {}, 'One conversation, every AI'), el('p', {}, 'Claude, ChatGPT, Gemini, DeepSeek and local models answer in the same chat and know what the others said. What should Trine call you?'), el('div.join', {}, f, el('button.btn.main', { type: 'submit' }, 'Continue')));
 }
 
 /* ------------------------------------------------------------ sending */
@@ -534,7 +534,7 @@ async function knock() {
 const checkOffline = async () => noNetwork() || (doubt() ? knock() : false);
 const homeAIs = () => ready().filter(e => atHome(e) && !e.link).sort((a, b) => (b.main || 0) - (a.main || 0));
 const homeFirst = l => [...l.filter(e => atHome(e) && !e.link), ...l.filter(e => atHome(e) && e.link), ...l.filter(e => !atHome(e))];
-const noHome = () => `There is no internet${Host.local ? `, and no local AI on this ${Host.kind === 'android' ? 'phone' : 'computer'} yet. When you are online again, download one under Settings, Local AI. Trine then uses it by itself` : ''}.`;
+const noHome = () => `There is no internet${Host.local ? `, and no local AI on this ${Host.kind === 'android' ? 'phone' : 'computer'} yet. When you are online again, download one under Settings, Models. Trine then uses it by itself` : ''}.`;
 addEventListener('online', () => { net.down = false; net.at = 0; drawPill(); }); addEventListener('offline', () => window.TrineAndroid ? drawPill() : knock());
 
 /* Claude's and ChatGPT's apps stay open on the phone. While a chat continues with the same one, only what is
@@ -606,8 +606,8 @@ function buildComposer() {
   $('#halt').append(icon('stop')); $('#halt').onclick = () => running.get(chat?.id)?.stop.abort();
   new ResizeObserver(() => { const stick = nearEnd(); root.style.setProperty('--dock', $('#dock').offsetHeight + 'px'); if (stick && chat) toEnd(); }).observe($('#dock'));
   if (canAct) { $('#phone').hidden = false; $('#phone').append(icon('phone')); $('#phone').onclick = askAct; $('#phone').setAttribute('aria-pressed', String(S.act.on)); }
-  $('#attach').append(icon('clip')); $('#attach').onclick = () => pickFiles(addFiles);
-  $('#openSide').append(icon('menu')); $('#openSide').onclick = () => document.body.classList.add('side-open');
+  $('#attach').append(icon('plus')); $('#attach').onclick = () => pickFiles(addFiles);
+  $('#openSide').append(icon('menu')); $('#openSide').onclick = () => { if (oneColumn()) document.body.classList.add('side-open'); else sideShut(false); };
   $('#scrim').onclick = () => document.body.classList.remove('side-open');
   $('#chatMenu').append(icon('more')); $('#chatMenu').onclick = e => chatMenu(chat.id, e);
   $('#toEnd').append(icon('down')); $('#toEnd').onclick = () => toEnd(true);
@@ -663,11 +663,11 @@ function drawSend() {
 function drawPill() {
   const e = S.model !== 'auto' && ready().find(x => x.id === S.model);
   const home = S.offlineLocal && isOffline() && homeAIs()[0];
-  $('#model').replaceChildren(mark(home ? 'local' : e ? e.family : 'auto'), el('span', {}, home ? `Offline, ${home.name}` : e ? label(e) : 'Auto')); drawSkills(); drawChips(); drawHint();
+  $('#model').replaceChildren(el('span', {}, home ? `Offline, ${home.name}` : e ? label(e) : 'Auto'), icon('chevron')); drawSkills(); drawChips(); drawHint();
 }
 const label = e => e.single ? e.name : `${e.name} ${e.tier === 'fast' ? 'Fast' : 'Best'}`;
 function drawHint() {
-  const text = $('#input').value, list = ready(); let t = '';
+  const text = $('#input').value, list = ready(); let t = status.device?.busy ? status.device.text : '';
   if ((text.trim() || files.length) && list.length) {
     const images = files.filter(f => f.image).length, c = classify(text, { images, last: lastRoute(chat) });
     const all = est(text) + files.reduce((n, f) => n + (f.image ? 900 : est(f.text)), 0) + (chat ? buildContext(chat, S).sent : 60);
@@ -708,20 +708,27 @@ function menu(at, kids, wide) {
   const r = at instanceof Element ? at.getBoundingClientRect() : { left: at.clientX, right: at.clientX, top: at.clientY, bottom: at.clientY };
   const edge = k => parseFloat(getComputedStyle(root).getPropertyValue(k)) || 0, below = innerHeight - r.bottom - 20 - edge('--sab') - edge('--kb'), above = r.top - 20 - edge('--sat'), down = below > Math.min(m.scrollHeight, above);
   m.style.maxHeight = Math.max(120, down ? below : above) + 'px';
-  m.style.left = Math.max(12, Math.min(r.left, innerWidth - m.offsetWidth - 12)) + 'px';
+  // A button on the right side opens its list to the left.
+  m.style.left = Math.max(12, Math.min(at instanceof Element && r.left > innerWidth / 2 ? r.right - m.offsetWidth : r.left, innerWidth - m.offsetWidth - 12)) + 'px';
   if (down) m.style.top = r.bottom + 8 + 'px'; else m.style.bottom = innerHeight - r.top + 8 + 'px';
   m.querySelector('button')?.focus({ preventScroll: true });
 }
 const item = (ic, title, sub, fn, o = {}) => el('button.item' + (o.bad ? '.bad' : ''), { type: 'button', role: 'menuitem', onclick: () => { closeLayer(); fn(); } }, typeof ic === 'string' ? icon(ic) : ic, el('div', {}, title, sub ? el('small', {}, sub) : null), o.on ? icon('check') : null);
-function modelMenu(at, choose, retry) {
-  const list = ready(), out = [];
-  if (!retry) out.push(item(mark('auto'), 'Auto', 'Picks the fastest or the best for each message', () => choose('auto'), { on: S.model === 'auto' }), el('div.sep'));
-  for (const e of list) {
-    const m = meta.speed[`${e.id}:${e.model}`], rest = Math.max(resting[e.id] || 0, resting[e.provider] || 0) > Date.now();
-    out.push(item(mark(e.family), label(e), `${e.link || e.kind === 'cli' ? e.plan : e.model}${rest ? ', unavailable for now' : m ? `, starts in ${m.first.toFixed(1)} s` : ''}`, () => choose(e.id), { on: !retry && S.model === e.id }));
-  }
+/** Every model in one list: the usual ones, then more of each company, then those on this device. */
+function modelMenu(at, choose, retry, all) {
+  const list = ready(), out = [], now = id => !retry && S.model === id, title = t => el('h3', {}, t);
+  const row = e => { const m = meta.speed[`${e.id}:${e.model}`], rest = Math.max(resting[e.id] || 0, resting[e.provider] || 0) > Date.now(); return item(mark(e.family), label(e), `${e.provider === 'device' ? 'Offline, free' : e.link || e.kind === 'cli' ? (e.extra ? e.plan : `${e.model}, ${e.plan}`) : e.extra ? 'API key' : e.model}${rest ? ', unavailable for now' : m ? `, starts in ${m.first.toFixed(1)} s` : ''}`, () => choose(e.id), { on: now(e.id) }); };
+  if (!retry) out.push(item(mark('auto'), 'Auto', 'Picks the fastest or the best for each message', () => choose('auto'), { on: S.model === 'auto' }));
+  const main = list.filter(e => !atHome(e) && !e.extra), extra = list.filter(e => !atHome(e) && e.extra), home = list.filter(atHome), picked = extra.find(e => now(e.id));
+  for (const f of [...new Set(main.map(e => e.family))]) { const l = main.filter(e => e.family === f), x = extra.filter(e => e.family === f && (all || e === picked)); out.push(title(famName(f)), ...l.map(row), ...x.map(row)); }
+  const get = Host.local && !retry && localNow?.can !== false ? LOCAL_MODELS.filter(m => !S.device.have[m.id] && localFits(m, localNow?.ram)) : [], st = status.device;
+  if (home.length || all && get.length || st?.busy) out.push(title(Host.kind === 'android' ? 'On this phone' : 'On this computer'), ...home.map(row));
+  if (st?.busy && !all) out.push(item('down', LOCAL_MODELS.find(m => m.id === st.id)?.name || 'A model', st.text, () => settings('models')));
+  if (all) out.push(...get.map(m => item('down', m.name, st?.id === m.id && st.busy ? st.text : `${gb(m.mb)} to download. ${m.about}`, () => { if (st?.busy) return settings('models'); S.model = 'device/' + m.id; saveS(); drawPill(); localDownload(m); toast(`Getting ${m.name}`); })));
   if (!list.length) out.push(el('p.none', {}, 'No AI is connected yet.'));
-  if (!retry) out.push(el('div.sep'), item('key', 'Connect or change models', '', () => settings('models')));
+  out.push(el('div.sep'));
+  if (!all && extra.length + get.length) out.push(el('button.item', { type: 'button', role: 'menuitem', onclick: () => modelMenu(at, choose, retry, true) }, icon('more'), el('div', {}, 'More models', el('small', {}, [extra.length && `${extra.length} from your accounts`, get.length && `${get.length} to download`].filter(Boolean).join(', '))), icon('next')));
+  if (!retry) out.push(item('gear', 'Manage models', '', () => settings('models')));
   menu(at, out, true);
 }
 async function chatMenu(id, ev) {
@@ -806,18 +813,18 @@ function notes(c) {
 
 /* ------------------------------------------------------------ settings */
 const PANES = [
-  ['accounts', 'Accounts', 'user', '#d97a53', 'Sign in to Claude, ChatGPT and Gemini'], ['history', 'Older chats', 'chats', '#2fa37c', 'Bring in what you already have'],
+  ['accounts', 'Accounts', 'user', '#d97a53', 'Sign in to your AIs'], ['history', 'Older chats', 'chats', '#2fa37c', 'Bring in what you already have'],
   ['routing', 'Auto', 'route', '#4c8df0', 'Which AI answers what'], ['memory', 'Shared memory', 'notes', '#c5933a', 'What they all know'],
   ...(window.TrineAndroid?.storage ? [['phone', 'Phone access', 'phone', '#c2566b', 'Files, alarms, apps and more'], ...(window.TrineAndroid.toolInfo ? [['tools', 'Tools', 'tool', '#5f7fb8', 'Code, compile and build apps'], ['security', 'Security', 'lock', '', 'Fingerprint, app lock, commands']] : [])] : []), ['look', 'Appearance', 'look', '#b0588f', 'Theme, glass and text'], ['general', 'General', 'gear', '#6d7b80', 'Name, instructions, thinking'],
-  ['models', 'API keys', 'key', '#8a74c4', 'Other ways to connect'], ['usage', 'Usage', 'chart', '#3a9aa0', 'Tokens in the last 30 days'], ['data', 'Data', 'box', '#7a8a4e', 'Back up, restore, delete'],
+   ['usage', 'Usage', 'chart', '#3a9aa0', 'Tokens in the last 30 days'], ['data', 'Data', 'box', '#7a8a4e', 'Back up, restore, delete'],
 ];
 PANES.push(['updates', 'Updates', 'down', '', 'New versions of Trine']);
-if (Host.local) PANES.splice(2, 0, ['local', 'Local AI', 'chip', '#9a86c8', Host.kind === 'android' ? 'Free and offline, on this phone' : 'Free and offline, on this computer']);
-PANES.splice(Host.local ? 3 : 2, 0, ['skills', 'Skills', 'skill', '#5b9a8b', 'Extra know-how for Claude']);
-if (Host.kind === 'desktop' || window.TrineAndroid) PANES.splice(Host.local ? 4 : 3, 0, Host.kind === 'desktop' ? ['computer', 'Your phone', 'phone', '#c2566b', 'Control this computer from it'] : ['computer', 'Your computer', 'pc', '#c2566b', 'See it, control it, send files']);
+PANES.splice(1, 0, ['models', 'Models', 'chip', '#9a86c8', 'Local models and API keys']);
+PANES.splice(3, 0, ['skills', 'Skills', 'skill', '#5b9a8b', 'Extra know-how for Claude']);
+if (Host.kind === 'desktop' || window.TrineAndroid) PANES.splice(4, 0, Host.kind === 'desktop' ? ['computer', 'Your phone', 'phone', '#c2566b', 'Control this computer from it'] : ['computer', 'Your computer', 'pc', '#c2566b', 'See it, control it, send files']);
 /* On a phone a few pages are enough. What is needed less often sits inside them. */
 const FEW = Host.kind !== 'desktop' && [
-  ['accounts', 'AIs', 'user', '', 'Accounts, local AI, skills and keys', ['local', 'skills', 'models']], ['computer', 'Your computer', 'pc', '', 'See it, control it, send files'],
+  ['accounts', 'AIs', 'user', '', 'Accounts, models and skills', ['models', 'skills']], ['computer', 'Your computer', 'pc', '', 'See it, control it, send files'],
   ['general', 'Answers', 'chats', '', 'Instructions, Auto and memory', ['routing', 'memory']], ['phone', 'This phone', 'phone', '', 'What the AI may do, and security', ['tools', 'security']],
   ['look', 'Appearance', 'look', '', 'Theme, glass and text'], ['data', 'Chats and data', 'box', '', 'Older chats, backup and usage', ['history', 'usage']], ['updates', 'Updates', 'down', '', 'New versions of Trine'],
 ].filter(x => x[0] === 'general' || PANES.some(p => p[0] === x[0]));
@@ -830,9 +837,9 @@ function settings(which) {
     if (sub?.length) l.splice(1, 0, el('div.cards.sub', {}, sub.map(([k, n, ic, , t]) => el('button', { type: 'button', 'data-k': k, onclick: () => go(k) }, el('i.tile', {}, icon(ic)), el('div', {}, n, el('small', {}, t)), el('i.chev', {}, icon('next'))))));
     body.replaceChildren(...l); body.scrollTop = y; }; drawPane = redraw;
   const go = k => { pane = k; nav.querySelectorAll('[data-k]').forEach(b => b.setAttribute('aria-current', String(b.dataset.k === k))); sheet.classList.add('in'); redraw(); body.scrollTop = 0; };
-  const signed = PLANS.filter(([id]) => S.plans[id] && clis.includes(PROVIDERS[id].cli)).length + ['google', 'anthropic', 'openai'].filter(k => keys[k]).length;
+  const signed = PLANS.filter(([id]) => S.plans[id] && clis.includes(PROVIDERS[id].cli)).length + ['google', 'anthropic', 'openai', 'deepseek'].filter(k => keys[k]).length;
   nav.append(el('h2', {}, 'Settings'), el('button.who-card', { type: 'button', onclick: () => go('general') }, el('i.face', {}, (S.name || 'T')[0].toUpperCase()), el('div', {}, el('b', {}, S.name || 'Your name'), el('small', {}, signed ? `${signed} ${signed === 1 ? 'AI' : 'AIs'} connected` : 'No AI connected yet'))));
-  const list = FEW || PANES, parts = FEW ? [[0, FEW.length - 1], [FEW.length - 1, FEW.length]] : [[0, 3], [3, PANES.length - 4], [PANES.length - 4, PANES.length - 1], [PANES.length - 1, PANES.length]];
+  const list = FEW || PANES, parts = FEW ? [[0, FEW.length - 1], [FEW.length - 1, FEW.length]] : [[0, 4], [4, PANES.length - 3], [PANES.length - 3, PANES.length - 1], [PANES.length - 1, PANES.length]];
   const cards = parts.map(([a, b]) => el('div.cards', {}, list.slice(a, b).map(([k, n, ic, color, sub]) => el('button', { type: 'button', 'data-k': k, onclick: () => go(k) }, el('i.tile' + (k === 'updates' && update ? '.new' : ''), {}, icon(ic)), el('div', {}, n, el('small', {}, k === 'updates' && update ? `Trine ${update.v} is ready` : sub)), el('i.chev', {}, icon('next'))))));
   nav.append(...cards);
   const close = iconBtn('close', 'Close settings', closeLayer), back = iconBtn('back', 'Back', () => { const up = inside(pane); if (up) return go(up[0]); sheet.classList.remove('in'); nav.querySelector(`[data-k=${pane}]`)?.focus(); }); close.classList.add('close'); back.classList.add('backto');
@@ -871,7 +878,7 @@ const VIEWS = {
     Host.kind === 'desktop' ? [
       el('p', {}, 'Sign in to each one yourself. Answers appear here in Trine and use that account’s own limits, so there is no API key and nothing extra to pay.'),
       group(...PLANS.map(x => planRow(x, redraw)).flat()),
-      el('p', { style: 'margin-top:10px' }, 'The first time, Trine opens a window that installs the company’s own free helper: Claude Code, Codex or Antigravity. After that you never need to see it.'),
+      el('p', { style: 'margin-top:10px' }, 'The first time, Trine opens a window that installs the company’s own free helper: Claude Code, Codex, Antigravity or DeepSeek Harness. After that you never need to see it.'),
       el('h3', {}, 'Your phone'),
       ...phoneGroup(redraw)]
       : [el('p', {}, 'Sign in to each one yourself. They all answer in the same chat, on this phone, with that account’s own limits. There is no API key and nothing extra to pay.'),
@@ -887,21 +894,6 @@ const VIEWS = {
     actRows(redraw), ...handRows(redraw),
     el('h3', {}, 'What the phone button can do'), el('p', {}, 'Write, read and sort files. Set alarms and timers. Open apps, maps and settings. Switch the torch, change the volume, copy text, show a notification. Prepare messages, calls and calendar events for you to confirm.'),
     el('p.quiet', {}, 'Files it deletes go to a “.trine-trash” folder first. Keep a backup of anything you could not replace. ')],
-
-  local: redraw => {
-    const where = Host.kind === 'android' ? 'this phone' : 'this computer', I = localNow, best = I && localPick(I.ram), any = Object.keys(S.device.have).length;
-    if (!I) { refreshLocal().then(redraw); return [el('h2', {}, 'Local AI'), el('p', {}, 'Looking at ' + where + '…')]; }
-    if (I.can === false) return [el('h2', {}, 'Local AI'), el('p', {}, 'The built-in engine does not support this kind of computer. Ollama or LM Studio still work.'), localCard(redraw)];
-    return [el('h2', {}, 'Local AI'), el('p', {}, `These run on ${where} itself. No account, no limits, and nothing leaves it. They work without internet once downloaded, but they are simpler than Claude, ChatGPT and Gemini.`),
-      group(...LOCAL_MODELS.map(m => localRow(m, m === best, redraw))),
-      status.device?.bad ? el('p.result', {}, note('device')) : null,
-      el('p.quiet', {}, `${where[0].toUpperCase() + where.slice(1)} has about ${Math.max(1, Math.ceil(I.ram / 1024))} GB of memory and ${num(I.free / 1000)} GB of free space. Use Wi-Fi for the download.`),
-      any && S.model !== 'device/' + S.device.model ? el('div.row-btns', {}, btn('Chat with ' + LOCAL_MODELS.find(m => m.id === S.device.model).name, () => { S.model = 'device/' + S.device.model; saveS(); closeLayer(); openChat(null); drawPill(); }, '.main')) : null,
-      any ? group(line('Use it in Auto', 'When off, Auto uses it only without internet or when the others cannot answer', toggle('Use it in Auto', S.device.auto, change(v => { S.device.auto = v; }))),
-        line('Think before answering', 'Better on hard questions, but slower and uses more battery', toggle('Think before answering', S.device.think, change(v => { S.device.think = v; })))) : null,
-      ...(awakeRows() || []),
-      el('h3', {}, Host.kind === 'android' ? 'From a computer on your Wi-Fi' : 'Already using Ollama or LM Studio?'), localCard(redraw)];
-  },
 
   security: redraw => {
     const g = JSON.parse(A.security()), set = (k, v) => { afterSecurity = ok => { if (!ok) toast(g.can ? 'Not changed' : 'Set a screen lock in your phone’s settings first'); redraw(); }; A.secure(k, String(v)); };
@@ -930,10 +922,11 @@ const VIEWS = {
     const card = (f, name, url, how, wait) => { const have = n(f), at = S.asked[f]; return el('div.line', {}, mark(f), el('div', {}, el('b', {}, name), have ? el('small.good', {}, `${num(have)} chats are here`) : at ? el('small', {}, `Asked on ${new Date(at).toLocaleDateString()}. ${wait} Then download the file`) : el('small', {}, how)),
       btn(have || at ? 'Open again' : 'Get my chats', () => { S.asked[f] ||= Date.now(); saveS(); openUrl(url); redraw(); }, have || at ? '' : '.main')); };
     return [el('h2', {}, 'Older chats'),
-      el('p', {}, 'Signing in lets Trine use an AI, but none of the three hands over your chat list that way. They do give you a full copy when you ask, once each:'),
+      el('p', {}, 'Signing in lets Trine use an AI, but none of these companies hands over your chat list that way. They do give you a full copy when you ask, once each:'),
       group(card('claude', 'Claude', 'https://claude.ai/settings', 'Press Privacy, then Export data', 'Claude emails you a link.'),
         card('chatgpt', 'ChatGPT', 'https://chatgpt.com/#settings/DataControls', 'Press Export data, then Confirm', 'ChatGPT sends you a link, which can take days.'),
-        card('gemini', 'Gemini', 'https://takeout.google.com/settings/takeout/custom/my_activity', 'Choose only Gemini Apps, then create the export', 'Google emails you a link.')),
+        card('gemini', 'Gemini', 'https://takeout.google.com/settings/takeout/custom/my_activity', 'Choose only Gemini Apps, then create the export', 'Google emails you a link.'),
+        card('deepseek', 'DeepSeek', 'https://chat.deepseek.com/', 'Open Settings, Data, then Export data', 'DeepSeek prepares a zip file.')),
       Host.talks ? el('h3', {}, 'Claude Code and Codex') : null, Host.talks ? group(line('Add these chats by themselves', 'Trine looks in their folders on this computer, at the start and while it is open. Only what you and the AI wrote, not the files they worked on', toggle('Claude Code and Codex chats', S.talks === true, v => { S.talks = v; saveS(); redraw(); if (v) takeTalks(true); })), S.talks && status.talks ? line(status.talks.busy ? 'Working' : status.talks.bad ? 'That did not work' : `${num(n('claude-code'))} from Claude Code, ${num(n('codex'))} from Codex`, status.talks.text) : null) : null,
       el('h3', {}, 'When the file is on this device'),
       phone ? el('p', {}, 'Trine finds it in your Downloads by itself. You can also share the file to Trine from any app.') : el('p', {}, 'Choose the files, or drop them on this window.'),
@@ -942,20 +935,32 @@ const VIEWS = {
   },
 
 
-  models: redraw => [
-    el('h2', {}, 'Models'), el('p', {}, 'Connect with API keys here, or sign in with a plan under Accounts. Keys stay on this device and go only to the service they belong to.'),
-    ...['google', 'anthropic', 'openai'].map(p => keyCard(p, redraw)),
-    el('h3', {}, 'Any other service'), el('p', {}, 'DeepSeek, Grok, OpenRouter and most others use the same format as OpenAI.'),
-    customCard(redraw)].flat(),
+  models: redraw => {
+    const phone = Host.kind === 'android', where = phone ? 'this phone' : 'this computer', I = localNow, best = I && localPick(I.ram), any = Object.keys(S.device.have).length, mine = [];
+    if (Host.local && !I) refreshLocal().then(redraw);
+    else if (Host.local && I.can !== false) {
+      const part = (t, sub, l) => l.length ? [el('h3', {}, t), sub ? el('p', {}, sub) : null, group(...l.map(m => localRow(m, m === best, redraw)))] : [], deep = m => m.by === 'DeepSeek' || /^deepseek/.test(m.id);
+      mine.push(...part(`On ${where}`, 'Free and offline, with no account and no limits. Nothing leaves it.', LOCAL_MODELS.filter(m => !m.open && !deep(m))), ...part('DeepSeek, offline', 'Small versions of DeepSeek that think before they answer.', LOCAL_MODELS.filter(m => !m.open && deep(m))),
+        ...part('Uncensored (abliterated)', 'Changed by others so that they refuse less. They are also a bit less accurate, and what you do with the answers is up to you.', LOCAL_MODELS.filter(m => m.open)),
+        status.device?.bad ? el('p.result', {}, note('device')) : null,
+        el('p.quiet', {}, `${where[0].toUpperCase() + where.slice(1)} has about ${Math.max(1, Math.ceil(I.ram / 1024))} GB of memory and ${num(I.free / 1000)} GB of free space. Use Wi-Fi for the download.`),
+        any ? group(line('Use it in Auto', 'When off, Auto uses it only without internet or when the others cannot answer', toggle('Use it in Auto', S.device.auto, change(v => { S.device.auto = v; }))),
+          line('Think before answering', 'Better on hard questions, but slower and uses more battery', toggle('Think before answering', S.device.think, change(v => { S.device.think = v; })))) : null, ...(awakeRows() || []));
+    } else if (Host.local) mine.push(el('p', {}, 'The built-in engine does not support this kind of computer. Ollama or LM Studio still work.'));
+    return [el('h2', {}, 'Models'), el('p', {}, 'Choose between them in the message box. The ones of your accounts show up there by themselves.'), ...mine,
+      el('h3', {}, phone ? 'From a computer on your Wi-Fi' : 'Already using Ollama or LM Studio?'), localCard(redraw),
+      el('h3', {}, 'With an API key'), el('p', {}, 'Keys stay on this device and go only to the service they belong to.'), ...['google', 'anthropic', 'openai', 'deepseek'].map(p => keyCard(p, redraw)),
+      el('h3', {}, 'Any other service'), el('p', {}, 'Grok, Mistral, OpenRouter and most others use the same format as OpenAI.'), customCard(redraw)].flat();
+  },
 
   routing: redraw => [
     el('h2', {}, 'Auto'), el('p', {}, 'Each message is sorted on this device, without spending tokens. Easy ones go to a fast model and hard ones to a strong model. Trine times every answer and uses the real speeds.'),
     group(el('div.line.col', {}, el('b', {}, 'What matters more'), slider('Best or fastest', 0, 1, .05, S.balance, change(v => { S.balance = v; }), '.wide'), el('div.ends', {}, el('span', {}, 'Best answer'), el('span', {}, 'Fastest answer'))),
       line('Move on when one fails', 'If a model is out of quota or down, the next best one answers', toggle('Move on when one fails', S.failover, change(v => { S.failover = v; }))),
-      Host.local ? line('Local AI without internet', homeAIs().length ? 'It answers by itself when there is no connection, also when you chose another AI' : 'Download one under Local AI first. It then answers by itself when there is no connection', toggle('Local AI without internet', S.offlineLocal, change(v => { S.offlineLocal = v; drawPill(); }))) : null,
+      Host.local ? line('Local AI without internet', homeAIs().length ? 'It answers by itself when there is no connection, also when you chose another AI' : 'Download one under Models first. It then answers by itself when there is no connection', toggle('Local AI without internet', S.offlineLocal, change(v => { S.offlineLocal = v; drawPill(); }))) : null,
       Host.kind === 'desktop' ? line('Prefer my plans over API keys', 'Uses Claude Code, Codex or Antigravity first when connected', toggle('Prefer my plans', S.preferPlan, change(v => { S.preferPlan = v; }))) : null),
     el('h3', {}, 'Favorites by task'),
-    group(...Object.entries(TASKS).map(([k, n]) => line(n[0].toUpperCase() + n.slice(1), '', el('select.field.mid', { 'aria-label': n, onchange: e => change(v => { if (v) S.prefer[k] = v; else delete S.prefer[k]; })(e.target.value) }, [['', 'Auto'], ['chatgpt', 'ChatGPT'], ['claude', 'Claude'], ['gemini', 'Gemini'], ['local', 'Local'], ['custom', famName('custom')]].map(([v, t]) => el('option', { value: v, selected: (S.prefer[k] || '') === v }, t)))))),
+    group(...Object.entries(TASKS).map(([k, n]) => line(n[0].toUpperCase() + n.slice(1), '', el('select.field.mid', { 'aria-label': n, onchange: e => change(v => { if (v) S.prefer[k] = v; else delete S.prefer[k]; })(e.target.value) }, [['', 'Auto'], ['chatgpt', 'ChatGPT'], ['claude', 'Claude'], ['gemini', 'Gemini'], ['deepseek', 'DeepSeek'], ['local', 'Local'], ['custom', famName('custom')]].map(([v, t]) => el('option', { value: v, selected: (S.prefer[k] || '') === v }, t)))))),
     el('div', { style: 'margin-top:14px' }, btn('Forget what Auto has learned', () => { meta = { speed: {}, learned: {} }; saveMeta(); toast('Auto starts fresh'); }))],
 
   memory: redraw => [
@@ -974,7 +979,7 @@ const VIEWS = {
       group(line('Mode', '', seg([['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']], L.mode, setR(v => { L.mode = v; }))),
         line('Accent color', 'Buttons and switches', L.accent ? btn('Reset', () => setR(() => { L.accent = ''; })()) : null, colorField('Accent color', L.accent || getComputedStyle(root).getPropertyValue('--accent').trim(), set(v => { L.accent = v; }))),
         L.theme === 'custom' ? line('Background colors', 'From top to bottom', ...L.colors.map((c, i) => colorField('Background color ' + (i + 1), c, set(v => { L.colors = L.colors.with(i, v); })))) : null,
-        L.theme === 'black' ? null : line('Background', '', seg([['plain', 'Plain'], ['dunes', 'Dunes'], ['image', 'Photo']], L.wall, v => { if (v === 'image' && !wallpaper) return pickWall(redraw); setR(() => { L.wall = v; })(); }), L.wall === 'image' ? btn('Change', () => pickWall(redraw)) : null)),
+        L.theme === 'black' ? line('Light behind the glass', '', seg([['grey', 'Grey'], ['blue', 'Blue'], ['off', 'None']], L.glow || 'grey', setR(v => { L.glow = v; }))) : line('Background', '', seg([['plain', 'Plain'], ['dunes', 'Dunes'], ['image', 'Photo']], L.wall, v => { if (v === 'image' && !wallpaper) return pickWall(redraw); setR(() => { L.wall = v; })(); }), L.wall === 'image' ? btn('Change', () => pickWall(redraw)) : null)),
       el('h3', {}, 'Glass'),
       group(line('Blur', '', slider('Blur', 0, 60, 1, L.blur, set(v => { L.blur = v; }))),
         line('Clear to frosted', '', slider('Tint', 10, 95, 1, L.tint, set(v => { L.tint = v; }))),
@@ -1002,7 +1007,7 @@ const VIEWS = {
       line('Restore a backup', 'Adds to what is already here', btn('Choose file', () => pickFiles(async l => { await bringIn(l, redraw); if (status.import) toast(status.import.text); }, '.json,application/json')))),
     canShortcut ? group(line('Add Trine to the Start menu and desktop', 'Keep Trine.exe where it is afterwards', btn('Add', async () => { try { await Host.shortcut(); toast('Added'); } catch { toast('That did not work. Right-click Trine.exe and pin it instead.'); } }))) : null,
     group(line('Delete every chat', `${num(index.length)} on this device`, btn('Delete', () => confirmBox('Delete every chat?', 'All chats on this device will be removed. This cannot be undone.', 'Delete everything', async () => { for (const x of [...index]) { gone[x.id] = Date.now(); library.drop(x.id); await Host.del('chat-' + x.id); } save('gone', () => gone); index = []; cache.clear(); syncSoon(); saveIndex(); openChat(null); }), '.bad'))),
-    el('p', { style: 'margin-top:14px' }, `Trine ${VERSION}. An independent app, not made by OpenAI, Anthropic or Google.`)],
+    el('p', { style: 'margin-top:14px' }, `Trine ${VERSION}. An independent app, not made by OpenAI, Anthropic, Google or DeepSeek.`)],
 };
 const drawIfEmpty = () => { if (!chat?.messages.length) drawThread(); drawPill(); };
 
@@ -1015,7 +1020,7 @@ async function connect(p, redraw) {
   status[p] = { text: 'Checking…' }; redraw();
   try {
     available[p] = await listModels(p, S, keys[p]);
-    if (p !== 'custom') { if (!available[p].length) throw new Error('Connected, but no chat models were found.'); S.models[p] = pickTiers(p, available[p]); }
+    if (p !== 'custom') { if (!available[p].length) throw new Error('Connected, but no chat models were found.'); S.models[p] = pickTiers(p, available[p]); S.lists[p] = available[p]; }
     delete resting[p]; status[p] = { ok: true, text: `Connected, ${available[p].length} models` };
   } catch (e) { status[p] = { text: e.message, bad: true }; if (e.kind === 'auth' || (p !== 'local' && p !== 'custom' && /not valid/i.test(e.message))) { delete keys[p]; saveKeys(); } }
   saveS(); drawIfEmpty(); redraw(); return status[p].ok;
@@ -1026,7 +1031,7 @@ function keyCard(p, redraw) {
   if (keys[p]) return group(el('div.line', {}, mark(P.family), el('div', {}, el('b', {}, P.name), note(p) || el('small', {}, `Key ending in ${keys[p].slice(-4)}`)), el('div.end', {}, btn('Refresh', () => connect(p, redraw)), btn('Remove', () => { delete keys[p]; delete status[p]; saveKeys(); drawIfEmpty(); redraw(); }, '.bad'))), ...modelPickers(p, redraw));
   const f = el('input.field', { type: 'password', autocomplete: 'off', spellcheck: false, placeholder: 'Paste your API key', 'aria-label': `${P.name} API key`, onkeydown: e => { if (e.key === 'Enter') go(); } });
   const go = async () => { const v = f.value.trim(); if (!v) return f.focus(); keys[p] = v; saveKeys(); await connect(p, redraw); };
-  return group(el('div.line', {}, mark(P.family), el('div', {}, el('b', {}, P.name), note(p) || el('small', {}, p === 'google' ? 'Create a free key with your Google account' : 'API use is billed separately from a subscription')), btn('Get a key', () => openUrl(P.keys))), el('div.line', {}, el('div.join', {}, f, btn('Connect', go, '.main'))));
+  return group(el('div.line', {}, mark(P.family), el('div', {}, el('b', {}, P.name), note(p) || el('small', {}, p === 'google' ? 'Create a free key with your Google account' : p === 'deepseek' ? 'DeepSeek charges each use to your balance there' : 'API use is billed separately from a subscription')), btn('Get a key', () => openUrl(P.keys))), el('div.line', {}, el('div.join', {}, f, btn('Connect', go, '.main'))));
 }
 /* What the device holds and what is downloaded. */
 let localNow = null;
@@ -1044,7 +1049,7 @@ function localRow(m, best, redraw) {
   const sub = busy ? el('small', {}, st.text) : el('small', {}, `${best && !have ? 'Best for you. ' : ''}${m.by}, ${gb(m.mb)}. ${fits ? m.about : `Needs a device with ${m.ram} GB of memory`}`);
   return el('div.line', {}, el('div', {}, el('b', {}, m.name), sub), el('div.end', {},
     busy ? btn('Cancel', () => st.stop.abort())
-      : have ? [S.device.model === m.id ? el('small.good', {}, 'In use') : btn('Use', () => { S.device.model = m.id; saveS(); redraw(); drawLocal(); }), btn('Remove', () => confirmBox(`Remove ${m.name}?`, `This frees ${gb(m.mb)}. You can download it again.`, 'Remove', async () => { await Host.local.remove(m); if (S.model === 'device/' + m.id) S.model = 'auto'; await refreshLocal(); saveS(); drawPill(); drawIfEmpty(); settings('local'); }), '.bad')]
+      : have ? [S.device.model === m.id ? el('small.good', {}, 'In use') : btn('Use', () => { S.device.model = m.id; saveS(); redraw(); drawLocal(); }), btn('Remove', () => confirmBox(`Remove ${m.name}?`, `This frees ${gb(m.mb)}. You can download it again.`, 'Remove', async () => { await Host.local.remove(m); if (S.model === 'device/' + m.id) S.model = 'auto'; await refreshLocal(); saveS(); drawPill(); drawIfEmpty(); settings('models'); }), '.bad')]
         : fits ? btn('Download', () => localDownload(m), best ? '.main' : '') : null));
 }
 async function toolGet(t) {
@@ -1056,7 +1061,7 @@ async function toolGet(t) {
   redraw();
 }
 /* Whichever settings page is open now, not the one the download was started from. */
-const localRedraw = () => { if (pane === 'local' || pane === 'tools' || pane === 'phone') drawPane(); };
+const localRedraw = () => { if (pane === 'models' || pane === 'tools' || pane === 'phone') drawPane(); };
 async function localDownload(m) {
   const redraw = localRedraw;
   if (status.device?.busy) return toast('One download at a time'); const stop = new AbortController(), mb = n => Math.round(n / 1e6); let shown = 0;
@@ -1088,14 +1093,15 @@ function localCard(redraw) {
 }
 function customCard(redraw) {
   const f = (k, ph) => el('input.field', { value: S.custom[k], placeholder: ph, 'aria-label': ph, onchange: e => { S.custom[k] = e.target.value.trim(); saveS(); drawIfEmpty(); } });
-  return group(el('div.line.col', {}, f('name', 'Name, for example DeepSeek'), f('url', 'Address, for example https://api.deepseek.com/v1'), f('model', 'Model name'),
+  return group(el('div.line.col', {}, f('name', 'Name, for example Mistral'), f('url', 'Address, for example https://api.mistral.ai/v1'), f('model', 'Model name'),
     el('input.field', { type: 'password', autocomplete: 'off', placeholder: keys.custom ? 'Key saved. Type to replace it' : 'API key', 'aria-label': 'Custom API key', onchange: e => { const v = e.target.value.trim(); if (v) { keys.custom = v; saveKeys(); } } }),
     el('div.end', { style: 'display:flex;gap:8px' }, btn('Test', () => S.custom.url ? connect('custom', redraw) : toast('Add the address first')), keys.custom || S.custom.url ? btn('Remove', () => { S.custom = { name: '', url: '', model: '' }; delete keys.custom; delete status.custom; saveS(); saveKeys(); drawIfEmpty(); redraw(); }, '.bad') : null), note('custom')));
 }
 const pickWall = redraw => pickFiles(async ([f]) => { if (!f) return; try { wallpaper = await shrink(f, 2200, .84); await Host.put('wallpaper', JSON.stringify(wallpaper)); S.look.wall = 'image'; saveS(); paint(); redraw(); } catch { toast('That image could not be opened.'); } }, 'image/*');
 
 /* ------------------------------------------------------------ plans and phone link */
-const PLANS = [['claude-cli', 'Claude Code', 'https://code.claude.com/docs/en/setup'], ['codex-cli', 'Codex', 'https://developers.openai.com/codex/cli'], ['agy-cli', 'Antigravity', 'https://antigravity.google/docs/cli/headless']];
+const PLANS = [['claude-cli', 'Claude Code', 'https://code.claude.com/docs/en/setup'], ['codex-cli', 'Codex', 'https://developers.openai.com/codex/cli'], ['agy-cli', 'Antigravity', 'https://antigravity.google/docs/cli/headless'],
+  ...(Host.kind === 'desktop' ? [['dsh-cli', 'DeepSeek Harness', 'https://www.deepseek.com/en/harness/']] : [])];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 /** One press: installs the company's helper if needed, opens its sign-in page, then loads the AI. */
 async function planSignIn(id, redraw) {
@@ -1103,13 +1109,12 @@ async function planSignIn(id, redraw) {
   const check = () => Host.signIn(cli, true).catch(() => false);
   let ok = false; const run = status[id] = { busy: true, text: 'Checking…' }; redraw();
   try {
-    if (cli !== 'agy' && clis.includes(cli)) {
-      ok = await check();
+    if (cli !== 'agy' && clis.includes(cli) && ((ok = await check()) || cli !== 'dsh')) {
       if (!ok) { say('Sign in with Google or email on the page that opened. This loads by itself afterwards.', { busy: true }); await Host.signIn(cli).catch(() => {}); ok = await check(); }
     } else {
       await Host.setup(cli);
       if (cli === 'agy') return say('Choose Google in the window that opened and sign in. When it greets you, press the button here.', { confirm: true });
-      say('A window opened to set this up. Sign in there with Google or email. This loads by itself afterwards.', { busy: true });
+      say(cli === 'dsh' ? 'A window opened to set this up. Then DeepSeek’s page opens: press Sign in there. This loads by itself afterwards.' : 'A window opened to set this up. Sign in there with Google or email. This loads by itself afterwards.', { busy: true });
       for (let i = 0; i < 200 && !ok; i++) { await wait(3000); clis = await Host.clis().catch(() => clis); ok = clis.includes(cli) && await check(); }
     }
   } catch (e) { return say(e.message, { bad: true }); }
@@ -1146,7 +1151,7 @@ async function planReady(id, redraw) {
 /** The sign-in row, shown on the start screen and under Accounts. */
 function planRow([id, tool], redraw) {
   const p = PROVIDERS[id], st = status[id], on = S.plans[id] && clis.includes(p.cli);
-  const plain = { 'claude-cli': 'Google or email. Needs Claude Pro or higher', 'codex-cli': 'Google or email. A free account is enough', 'agy-cli': 'Google. A free account is enough' }[id];
+  const plain = { 'claude-cli': 'Google or email. Needs Claude Pro or higher', 'codex-cli': 'Google or email. A free account is enough', 'agy-cli': 'Google. A free account is enough', 'dsh-cli': 'DeepSeek charges it to your balance there. For free, use DeepSeek offline under Models' }[id];
   const phone = Host.kind === 'android', code = el('input.field', { placeholder: 'Code, if the page shows one', 'aria-label': `${p.name} code`, autocomplete: 'one-time-code' });
   const row = el('div.line', {}, mark(p.family), el('div', {}, el('b', {}, p.name), st ? note(id) : el('small' + (on ? '.good' : ''), {}, on ? 'Signed in and ready' : plain)),
     el('div.end', {}, on ? toggle(p.name, true, change(() => { S.plans[id] = false; redraw(); drawIfEmpty(); })) : phone && st?.busy ? btn('Cancel', () => st.stop.abort()) : st?.confirm ? btn('I’ve signed in', () => planReady(id, redraw), '.main') : btn(st?.busy ? 'Waiting…' : 'Sign in', () => planSignIn(id, redraw), '.main')));
@@ -1467,9 +1472,11 @@ async function checkUpdate(asked) {
   delete status.update; try { update = await findUpdate(AbortSignal.timeout(30000)); S.updateAt = Date.now(); saveS(); } catch (e) { if (asked) status.update = /signed/.test(e.message) ? e.message : 'Could not check. Look at the internet connection and try again.'; }
   drawUpdate(); if (asked && update) updateCard(); return update;
 }
+/** Keys from before 6.0 have no list of models yet. */
+async function fillLists() { for (const p of ['google', 'anthropic', 'openai', 'deepseek']) if (keys[p] && !S.lists[p]) try { S.lists[p] = available[p] = await listModels(p, S, keys[p]); saveS(); } catch {} }
 /** At every start, and once a day while it stays open. */
 async function updateLook() { if (S.updates === false || document.hidden || !S.met || updating) return; const n = await checkUpdate(); if (n && !R && !T && !$('#layer').firstChild) islandLocal(`Trine ${n.v} is ready`, String(n.news?.[0] || 'A new version of Trine.'), 'down', () => updateCard(true), false, null, 20, ['Later', 'Update']); }
-function updateLater() { if (Host.back) return; setTimeout(takeTalks, 6000); setInterval(() => { if (!document.hidden || S.talks) takeTalks(); }, 120000); addEventListener('focus', () => takeTalks()); setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
+function updateLater() { if (Host.back) return; setTimeout(fillLists, 4000); setTimeout(takeTalks, 6000); setInterval(() => { if (!document.hidden || S.talks) takeTalks(); }, 120000); addEventListener('focus', () => takeTalks()); setTimeout(updateLook, 1500); setInterval(() => { if (!low() && Date.now() - (S.updateAt || 0) > 864e5) updateLook(); }, 36e5); }
 async function updateCard(now) {
   if (!update) return; const n = update, kind = await Host.updateKind().catch(() => ''), f = n.files?.[kind], bar = el('div.meter', { hidden: true }, el('i')), text = el('p.quiet', {}, f ? `${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB from GitHub. Your chats and settings stay.` : 'This copy cannot replace itself. Get the new one from GitHub.'), row = el('div.row-btns');
   const stop = new AbortController(), fail = m => { text.textContent = m; bar.hidden = true; updating = null; drawUpdate(); row.replaceChildren(btn('Later', closeLayer), btn('Try again', go, '.main')); };
@@ -1648,7 +1655,7 @@ async function useDevice(c, msg, use, { stop, step, show, choice, asked }) {
     if (!own) remote(at); return;
   }
   if (T) throw new Error(`Trine already works on ${T.at === 'pc' ? 'the computer' : 'the phone'} in another chat. Stop that first.`);
-  const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), k = classify(use.task || user.text, { images: 1 }), q = rank(list, k, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === choice); if (mine) q.unshift(mine);
+  const list = ready().filter(e => e.provider !== 'device' && (e.kind !== 'cli' || seesImages(e))), k = classify(use.task || user.text, { images: 1 }), q = rank(list.filter(e => !e.extra), k, { S, speed: meta.speed, learned: meta.learned, resting, images: 1 }), mine = list.find(e => e.id === choice); if (mine) q.unshift(mine);
   const go = openFirst(use.task || user.show || user.text), blind = !q.length;
   // Small steps need speed more than depth: the fast models first, then the strong ones with little thinking.
   if (choice === 'auto') q.sort((a, b) => (b.tier === 'fast') - (a.tier === 'fast')); for (const [i, e] of q.entries()) if (e.tier === 'best') q[i] = { ...e, tier: 'swift' };
@@ -1836,6 +1843,8 @@ window.trineBack = () => { if (islandNo()) return true; const sh = $('.sheet.in 
   // The calmer look of 3.0 arrives once. Every theme and the wallpaper stay in Appearance.
   if (!(S.calm >= 3)) { if (S.newLook) Object.assign(S.look, { theme: ['custom', 'black'].includes(S.look.theme) ? S.look.theme : 'graphite', wall: S.look.wall === 'image' ? 'image' : 'plain', blur: 24, tint: 62, size: S.look.size === 15.5 ? 16 : S.look.size }); S.calm = 3; }
   if (S.calm === 3) { if (S.look.blur === 24 && S.look.tint === 62) Object.assign(S.look, { blur: 14, tint: 28 }); S.calm = 3.1; }
+  // Black, as of 6.0. The themes before it stay in Appearance.
+  if (!(S.calm >= 6)) { S.look.theme = 'black'; S.look.accent = ''; S.calm = 6; }
   S.v = 2; S.newLook = true; saveS();
   Host.alive(); buildSide(); buildComposer(); paint(); drawThread(); drawPill();
   lens($('#composer'));

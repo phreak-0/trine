@@ -388,6 +388,8 @@ final class Helpers {
     }
 
     private final List<Session> sessions = new ArrayList<>();
+    /** The model that Codex uses by itself. */
+    private volatile String model;
 
     private static String setupOf(String name, String tier, Access a) {
         return name + "|" + (name.equals("claude") ? tier : "") + "|" + (a == null ? "" : a.commands + "|" + a.ask.equals("free") + "|" + a.folder);
@@ -436,12 +438,17 @@ final class Helpers {
         }
     }
 
+    /** A model that the user picked by name. */
+    static String chosen(String tier) {
+        return tier.matches("m:[A-Za-z0-9][A-Za-z0-9._-]{0,62}") ? tier.substring(2) : null;
+    }
+
     private Session open(String name, String tier, Access access) throws IOException {
         List<String> a = new ArrayList<>();
         a.add(name);
         if (name.equals("claude")) {
             a.addAll(Arrays.asList("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--no-session-persistence",
-                    "--strict-mcp-config", "--thinking-display", "summarized", "--model", tier.equals("fast") ? "haiku" : "opus", "--effort", tier.equals("fast") || tier.equals("swift") ? "low" : "medium"));
+                    "--strict-mcp-config", "--thinking-display", "summarized", "--model", chosen(tier) != null ? chosen(tier) : tier.equals("fast") ? "haiku" : "opus", "--effort", tier.equals("fast") || tier.equals("swift") ? "low" : "medium"));
             if (access == null) a.addAll(Arrays.asList("--tools", "", "--system-prompt", ROLE));
             else {
                 boolean asks = access.commands && !access.ask.equals("free");
@@ -473,7 +480,10 @@ final class Helpers {
         }
         JSONObject p = new JSONObject().put("approvalPolicy", access != null && access.commands && !access.ask.equals("free") ? "untrusted" : "never").put("sandbox", access != null && access.commands ? "danger-full-access" : "read-only").put("ephemeral", true)
                 .put("cwd", testPrefix != null ? "/" : access == null ? "/root" : "/phone").put("developerInstructions", ROLE + (access == null ? " Do not run commands or look at files; there is no project here." : ""));
-        s.thread = call(s, "thread/start", p).getJSONObject("thread").getString("id");
+        JSONObject begun = call(s, "thread/start", p);
+        s.thread = begun.getJSONObject("thread").getString("id");
+        // A choice stays for the turns after it, so the usual model is named again when the user goes back.
+        if (model == null) model = begun.optString("model", null);
         s.used = false;
     }
 
@@ -574,7 +584,7 @@ final class Helpers {
                 }
                 input.put(new JSONObject().put("type", "text").put("text", known ? q.delta : q.full));
                 s.write(new JSONObject().put("id", ++s.number).put("method", "turn/start").put("params", new JSONObject().put("threadId", s.thread).put("input", input)
-                        .put("effort", q.tier.equals("fast") || q.tier.equals("swift") ? "low" : "medium").put("summary", "auto")).toString());
+                        .put("effort", q.tier.equals("fast") || q.tier.equals("swift") ? "low" : "medium").put("summary", "auto").put("model", chosen(q.tier) != null ? chosen(q.tier) : model)).toString());
             } else s.write(known ? q.delta : q.full);
             s.used = true;
             s.key = "";
@@ -676,6 +686,7 @@ final class Helpers {
     /** Antigravity answers one question per start. */
     private void once(Question q, Out out) throws IOException, InterruptedException {
         List<String> a = new ArrayList<>(Arrays.asList("agy", "-p", q.full, "--output-format", "stream-json"));
+        if (chosen(q.tier) != null) a.addAll(Arrays.asList("--model", chosen(q.tier)));
         // This app cannot stop halfway to ask, so the question comes first.
         if (q.access != null && q.access.commands && new Permission(q).run("")) a.add("--dangerously-skip-permissions");
         Process p = start(q.id, command(a, q.access == null ? null : q.access.folder));

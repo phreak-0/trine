@@ -1,0 +1,16 @@
+# Laid over DeepSeek Harness while Trine asks a question: a short role, the saved sign-in, and no upload of the session log.
+- id: system-prompt
+  config:
+    personaPrefix: "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps. There is no project here; do not run commands or look at files."
+- id: credentials
+  disabled: false
+- id: authorization
+  disabled: false
+- id: deepseek-account
+  disabled: false
+- id: session-log-deepseek
+  disabled: true
+- id: agent-default-model
+  config:
+    provider: PROVIDER
+    model: MODEL

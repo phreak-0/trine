@@ -104,7 +104,7 @@ final class LocalAI {
                 boolean broke = old != null && !old.isAlive() && broken(old.exitValue());
                 stop();
                 File model = new File(models, name);
-                if (!safe(name) || !model.isFile()) throw new IOException("This model is not on the phone any more. Download it again in Settings, Local AI.");
+                if (!safe(name) || !model.isFile()) throw new IOException("This model is not on the phone any more. Download it again in Settings, Models.");
                 unpack();
                 if (broke) simplify();
                 int port;

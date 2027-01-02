@@ -85,7 +85,7 @@ try {
   await p.reload(); await p.waitForSelector('#list .row'); assert.ok((await p.$$('#list .row')).length >= 5); ok('chats survive a reload');
   await p.click('#list .row:has-text("capital of Peru")'); await p.waitForSelector('.msg'); await p.evaluate(() => { document.querySelector('#scroll').scrollTop = 60; });
   await p.keyboard.press('Control+,'); await p.click('.sheet nav button:has-text("Appearance")'); await shot('6-look');
-  for (const t of ['Ember', 'Moss', 'Lagoon', 'OLED black']) { await p.click(`.theme:has-text("${t}")`); await p.keyboard.press('Escape'); await p.waitForTimeout(250); await shot('theme-' + t.split(' ')[0]); await p.keyboard.press('Control+,'); }
+  for (const t of ['Ember', 'Moss', 'Lagoon', 'Black']) { await p.click(`.theme:has-text("${t}")`); await p.keyboard.press('Escape'); await p.waitForTimeout(250); await shot('theme-' + t.split(' ')[0]); await p.keyboard.press('Control+,'); }
   await p.click('.theme:has-text("Tide")'); await p.click('.seg button:has-text("Light")'); await p.keyboard.press('Escape'); await p.waitForTimeout(250); await shot('7-light');
   await p.keyboard.press('Control+,'); await p.click('.sheet nav button:has-text("Usage")'); await shot('8-usage'); await p.click('.sheet nav button:has-text("Which AI answers")'); await p.keyboard.press('Escape');
   await p.click('#chatMenu'); await p.waitForTimeout(350); await shot('9-menu'); await p.keyboard.press('Escape');

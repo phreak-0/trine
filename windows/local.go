@@ -344,7 +344,7 @@ func localStart(file string, context int) (string, error) {
 	localStop()
 	model := filepath.Join(dir, "models", file)
 	if !modelOK.MatchString(file) || !isFile(model) || !isFile(engineFile()) {
-		return "", errors.New("This model is not on this computer any more. Download it again in Settings, Local AI.")
+		return "", errors.New("This model is not on this computer any more. Download it again in Settings, Models.")
 	}
 	// The graphics card first. Without a working one, the processor does it.
 	for _, cpu := range []bool{false, true} {

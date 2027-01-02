@@ -1,4 +1,4 @@
-// Trine for Windows. Does the same job as the Rust shell in desktop/, with the
+// Trine for Windows and macOS. Does the same job as the Rust shell in desktop/, with the
 // same local interface, using only Go's standard library.
 package main
 
@@ -201,7 +201,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		alive(w)
 	case "GET clis":
 		var found []string
-		for _, n := range []string{"claude", "codex", "agy"} {
+		for _, n := range []string{"claude", "codex", "agy", "dsh"} {
 			if find(n) != "" {
 				found = append(found, n)
 			}
@@ -213,12 +213,12 @@ func handle(w http.ResponseWriter, r *http.Request) {
 		relayCLI(w, r, string(body))
 	case "POST setup":
 		name := r.Header.Get("X-Cli")
-		if name != "claude" && name != "codex" && name != "agy" {
+		if name != "claude" && name != "codex" && name != "agy" && name != "dsh" {
 			text(w, 400, "unknown")
 			return
 		}
-		b, _ := ui.Files.ReadFile("setup.ps1")
-		script := filepath.Join(dir, "setup.ps1")
+		b, _ := ui.Files.ReadFile(setupFile)
+		script := filepath.Join(dir, setupFile)
 		err := writePrivate(script, b)
 		if err == nil {
 			err = openSetup(script, name, filepath.Join(dir, name+".path"))
@@ -459,10 +459,48 @@ func withoutKey() []string {
 }
 
 // claudeArgs: "fast" is the small model, "swift" the large one with little thinking.
+var modelName = regexp.MustCompile(`^m:([A-Za-z0-9._][A-Za-z0-9._-]{0,62})$`)
+
+// chosen is a model that the user picked by name.
+func chosen(tier string) string {
+	if m := modelName.FindStringSubmatch(tier); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// deepseekBy says how DeepSeek Harness is signed in. Only the names in its file matter here, never the values.
+func deepseekBy() string {
+	home := os.Getenv("DSH_HOME")
+	if home == "" {
+		h, _ := os.UserHomeDir()
+		home = filepath.Join(h, ".dsh")
+	}
+	b, _ := os.ReadFile(filepath.Join(home, ".credentials.yaml"))
+	has := func(name string) bool {
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.HasPrefix(strings.TrimLeft(l, " \t\"'"), name) {
+				return true
+			}
+		}
+		return false
+	}
+	if has("deepseek-account-platform/default") {
+		return "deepseek-account"
+	}
+	if has("DEEPSEEK_API_KEY") || os.Getenv("DEEPSEEK_API_KEY") != "" {
+		return "deepseek-official"
+	}
+	return ""
+}
+
 func claudeArgs(tier string) []string {
 	model, effort := "opus", "medium"
 	if tier == "fast" {
 		model = "haiku"
+	}
+	if m := chosen(tier); m != "" {
+		model = m
 	}
 	if tier == "fast" || tier == "swift" {
 		effort = "low"
@@ -557,9 +595,32 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		if r.Header.Get("X-Tier") == "fast" {
 			effort = "low"
 		}
-		args = []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", `model_reasoning_summary="auto"`, "-c", `model_reasoning_effort="` + effort + `"`, "-"}
+		args = []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", `model_reasoning_summary="auto"`, "-c", `model_reasoning_effort="` + effort + `"`}
+		if m := chosen(tier); m != "" {
+			args = append(args, "-m", m)
+		}
+		args = append(args, "-")
+	case "dsh":
+		by, model := deepseekBy(), "deepseek-v4-pro"
+		if by == "" {
+			text(w, 502, "DeepSeek is not signed in.")
+			return
+		}
+		if tier == "fast" {
+			model = "deepseek-flash"
+		}
+		b, _ := ui.Files.ReadFile("deepseek.yml")
+		patch := filepath.Join(dir, model+".yml")
+		if err := writePrivate(patch, []byte(strings.NewReplacer("PROVIDER", by, "MODEL", model).Replace(string(b)))); err != nil {
+			text(w, 500, err.Error())
+			return
+		}
+		args = []string{"--profile", "headless", "--patch", patch, "--json", "--permission-mode", "read-only", "--approval-policy", "never"}
 	case "agy":
 		args, input = []string{"-p", prompt, "--output-format", "stream-json"}, ""
+		if m := chosen(tier); m != "" {
+			args = append(args, "--model", m)
+		}
 	default:
 		text(w, 404, "unknown tool")
 		return
@@ -593,7 +654,7 @@ func relayCLI(w http.ResponseWriter, r *http.Request, prompt string) {
 		}
 	}
 	c := exec.CommandContext(ctx, program, args...)
-	c.Dir, c.Env, c.Stdin = filepath.Join(dir, "tmp", "cli"), withoutKey(), strings.NewReader(input)
+	c.Dir, c.Env, c.Stdin = filepath.Join(dir, "tmp", "cli"), append(withoutKey(), "DSH_TELEMETRY_DISABLED=1"), strings.NewReader(input)
 	c.Cancel = func() error { kill(c); return nil }
 	c.WaitDelay = 2 * time.Second
 	hide(c)
@@ -640,6 +701,10 @@ func signIn(w http.ResponseWriter, r *http.Request) {
 	check, name := r.Header.Get("X-Check") != "", r.Header.Get("X-Cli")
 	args := map[string][]string{"claude": {"auth", "login"}, "codex": {"login"}}[name]
 	limit := 10 * time.Minute
+	if name == "dsh" && check {
+		text(w, 200, map[bool]string{true: "yes", false: "no"}[deepseekBy() != ""])
+		return
+	}
 	if check {
 		args = map[string][]string{"claude": {"auth", "status"}, "codex": {"login", "status"}}[name]
 		limit = 20 * time.Second

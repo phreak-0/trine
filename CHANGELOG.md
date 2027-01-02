@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0 (2 January 2027)
+- A new black look with its own light. Liquid glass on the message box, and blur on the side panel, menus and settings. Choose a grey or a blue light, or none, in Appearance. The older themes are still there
+- Trine for macOS, for Apple silicon and Intel
+- DeepSeek, through its own tool DeepSeek Harness on computers, or with an API key anywhere. DeepSeek charges that to the balance of your account. Without costs, run DeepSeek offline on your device
+- All models in one list. Under "More models": Claude Sonnet and Fable, more of ChatGPT and Gemini, and everything your API keys offer
+- More models that run on your device, also DeepSeek R1, GPT-OSS and uncensored (abliterated) ones, on computers and on phones. They moved to Settings, Models, and the separate tab is gone
+- Brings in the chats that you export from DeepSeek
+- The side panel can be hidden on computers
+
 ## 5.2 (29 December 2026)
 - Chats from Claude Code and Codex arrive by themselves on Windows and Linux. Trine asks once, then looks in their folders on this computer. A linked phone gets them too
 - Only what you and the AI wrote is taken, not the files that the tools read. A chat that you delete in Trine stays deleted

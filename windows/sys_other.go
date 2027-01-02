@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package main
 
@@ -43,5 +43,7 @@ func freeSpace(string) int64        { return 1 << 40 }
 func tell(title, more string) {}
 
 const menuSuffix = ".lnk"
+
+const setupFile = "setup.ps1"
 
 func menuDirs() []string { return []string{os.Getenv("TRINE_MENU")} }

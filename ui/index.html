@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#0c1c22">
+<meta name="theme-color" content="#000000">
 <title>Trine</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
@@ -30,7 +30,7 @@
   <aside id="side" class="glass" aria-label="Chats"></aside>
   <div id="scrim"></div>
   <main id="main">
-    <div class="float left"><button class="glass round only-small" id="openSide" aria-label="Open chats"></button></div>
+    <div class="float left"><button class="glass round only-small" id="openSide" aria-label="Open chats" title="Chats"></button></div>
     <div class="float right"><button class="glass round" id="chatMenu" aria-label="Chat options" hidden></button></div>
     <div id="scroll"><div id="thread" role="log" aria-live="off"></div></div>
     <div id="dock">
@@ -42,8 +42,8 @@
           <button type="button" id="attach" class="icon" aria-label="Add files"></button>
           <button type="button" id="phone" class="icon" aria-label="Let the AI use this phone" aria-pressed="false" hidden></button>
           <button type="button" id="skills" class="icon" aria-label="Skills" title="Skills" aria-haspopup="menu" aria-pressed="false" hidden></button>
-          <button type="button" id="model" class="pill" aria-haspopup="menu"></button>
           <span id="hint"></span>
+          <button type="button" id="model" class="pill" aria-haspopup="menu"></button>
           <button type="button" id="halt" class="icon" aria-label="Stop the answer" title="Stop the answer" hidden></button>
           <button type="submit" id="send" aria-label="Send"></button>
         </div>

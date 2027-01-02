@@ -26,6 +26,7 @@ const SKILLS: &str = include_str!("../../ui/skills.js");
 const WORKER: &str = include_str!("../../ui/worker.js");
 const APP: &str = include_str!("../../ui/app.js");
 const SETUP: &str = include_str!("../../ui/setup.sh");
+const DEEPSEEK: &str = include_str!("../../ui/deepseek.yml");
 const FONT: &[u8] = include_bytes!("../../ui/text.woff");
 const ICON: &str = include_str!("../../ui/icon.svg");
 
@@ -353,7 +354,7 @@ fn handle(stream: TcpStream, s: &Arc<State>) -> io::Result<()> {
         ("GET", "/api/shortcut") => reply(&stream, "200 OK", text, b"no"),
         ("GET", "/api/ping") => reply(&stream, "200 OK", text, b"trine"),
         ("GET", "/api/clis") => {
-            let found: Vec<&str> = ["claude", "codex", "agy"].into_iter().filter(|n| find_program(n).is_some()).collect();
+            let found: Vec<&str> = ["claude", "codex", "agy", "dsh"].into_iter().filter(|n| find_program(n).is_some()).collect();
             reply(&stream, "200 OK", text, found.join("\n").as_bytes())
         }
         ("POST", "/api/http") => relay_http(&stream, s, &req),
@@ -517,9 +518,31 @@ suppress-connect-headers\nconnect-timeout = 15\nheader = \"Expect:\"\n",
 }
 
 /// "fast" is the small model, "swift" the large one with little thinking.
+/// A model that the user picked by name.
+fn chosen(tier: &str) -> Option<&str> {
+    tier.strip_prefix("m:").filter(|m| !m.is_empty() && m.len() < 64 && !m.starts_with('-') && m.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)))
+}
+
+fn dsh_home() -> PathBuf {
+    std::env::var_os("DSH_HOME").filter(|h| !h.is_empty()).map_or_else(|| home().join(".dsh"), PathBuf::from)
+}
+
+/// How DeepSeek Harness is signed in. Only the names in its file matter here, never the values.
+fn deepseek_by() -> Option<&'static str> {
+    let saved = fs::read_to_string(dsh_home().join(".credentials.yaml")).unwrap_or_default();
+    let has = |name: &str| saved.lines().any(|l| l.trim_start().trim_start_matches(['"', '\'']).starts_with(name));
+    if has("deepseek-account-platform/default") {
+        Some("deepseek-account")
+    } else if has("DEEPSEEK_API_KEY") || std::env::var_os("DEEPSEEK_API_KEY").is_some_and(|k| !k.is_empty()) {
+        Some("deepseek-official")
+    } else {
+        None
+    }
+}
+
 fn claude_args(cmd: &mut Command, tier: &str) {
     cmd.args(["-p", "--output-format", "stream-json", "--include-partial-messages", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--tools", "",
-        "--thinking-display", "summarized", "--model", if tier == "fast" { "haiku" } else { "opus" }, "--effort", if tier == "fast" || tier == "swift" { "low" } else { "medium" },
+        "--thinking-display", "summarized", "--model", chosen(tier).unwrap_or(if tier == "fast" { "haiku" } else { "opus" }), "--effort", if tier == "fast" || tier == "swift" { "low" } else { "medium" },
         "--system-prompt", "You are answering in Trine, a chat app where several AI models share one conversation. Answer directly, in the language of the user, with Markdown where it helps."]);
     // Without this the tool would bill an API key instead of the plan.
     cmd.env_remove("ANTHROPIC_API_KEY");
@@ -561,7 +584,7 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
     let text = "text/plain; charset=utf-8";
     let name = req.header("x-cli");
     let Some(program) = (match name {
-        "claude" | "codex" | "agy" => find_program(name),
+        "claude" | "codex" | "agy" | "dsh" => find_program(name),
         _ => None,
     }) else {
         return reply(stream, "404 Not Found", text, format!("{name} is not installed").as_bytes());
@@ -610,10 +633,27 @@ fn relay_cli(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()
         }
         "codex" => {
             cmd.args(["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json", "-c", "model_reasoning_summary=\"auto\"", "-c",
-                if req.header("x-tier") == "fast" { "model_reasoning_effort=\"low\"" } else { "model_reasoning_effort=\"medium\"" }, "-"]);
+                if req.header("x-tier") == "fast" { "model_reasoning_effort=\"low\"" } else { "model_reasoning_effort=\"medium\"" }]);
+            if let Some(m) = chosen(&tier) {
+                cmd.args(["-m", m]);
+            }
+            cmd.arg("-");
+        }
+        "dsh" => {
+            let Some(by) = deepseek_by() else {
+                return reply(stream, "502 Bad Gateway", text, b"DeepSeek is not signed in.");
+            };
+            let model = if tier == "fast" { "deepseek-flash" } else { "deepseek-v4-pro" };
+            let patch = s.dir.join(format!("{model}.yml"));
+            write_private(&patch, DEEPSEEK.replace("PROVIDER", by).replace("MODEL", model).as_bytes())?;
+            cmd.args(["--profile", "headless", "--patch"]).arg(&patch).args(["--json", "--permission-mode", "read-only", "--approval-policy", "never"]);
+            cmd.env("DSH_TELEMETRY_DISABLED", "1");
         }
         _ => {
             cmd.args(["-p", &prompt, "--output-format", "stream-json"]);
+            if let Some(m) = chosen(&tier) {
+                cmd.args(["--model", m]);
+            }
             stdin = b"";
         }
     }
@@ -626,6 +666,9 @@ fn sign_in(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> 
     let text = "text/plain; charset=utf-8";
     let check = !req.header("x-check").is_empty();
     let name = req.header("x-cli");
+    if name == "dsh" && check {
+        return reply(stream, "200 OK", text, if deepseek_by().is_some() { b"yes" } else { b"no" });
+    }
     let args: &[&str] = match (name, check) {
         ("claude", true) => &["auth", "status"],
         ("claude", false) => &["auth", "login"],
@@ -664,7 +707,7 @@ fn sign_in(stream: &TcpStream, s: &Arc<State>, req: &Request) -> io::Result<()> 
 
 /// Opens a terminal that installs the official helper and signs in, in plain view.
 fn open_setup(dir: &Path, name: &str) -> Result<(), String> {
-    if !matches!(name, "claude" | "codex" | "agy") {
+    if !matches!(name, "claude" | "codex" | "agy" | "dsh") {
         return Err("unknown".into());
     }
     let script = dir.join("setup.sh");
@@ -1276,7 +1319,7 @@ fn local_start(s: &State, file: &str, context: u32) -> Result<String, String> {
     local_stop(s);
     let (model, engine, log) = (s.dir.join("models").join(file), s.dir.join(ENGINE), s.dir.join("engine-log.txt"));
     if !model_name(file) || !model.is_file() || !engine.join("llama-server").exists() {
-        return Err("This model is not on this computer any more. Download it again in Settings, Local AI.".into());
+        return Err("This model is not on this computer any more. Download it again in Settings, Models.".into());
     }
     // The graphics card first. Without a working one, the processor does it.
     for cpu in [false, true] {
@@ -1548,7 +1591,7 @@ fn running_instance(dir: &Path) -> Option<(u16, String)> {
 /// Finds a program on PATH, plus the per-user folders installers use.
 fn find_program(name: &str) -> Option<PathBuf> {
     // The setup window writes down where an installer put the helper.
-    if matches!(name, "claude" | "codex" | "agy") {
+    if matches!(name, "claude" | "codex" | "agy" | "dsh") {
         if let Some(p) = fs::read_to_string(data_dir().join(format!("{name}.path"))).ok().map(PathBuf::from).filter(|p| p.is_absolute() && p.is_file()) {
             return Some(p);
         }

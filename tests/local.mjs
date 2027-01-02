@@ -12,7 +12,7 @@ const url = await new Promise(r => app.stdout.once('data', d => r(String(d).trim
 const ok = m => console.log('ok  ' + m), shot = async n => shots && p.screenshot({ path: `${shots}/${n}.png` }), row = '.pane .line:has-text("Qwen 3.5 4B")';
 const engines = () => execSync(`pgrep -fc "[l]lama-server.*${tmp}" || true`).toString().trim();
 try {
-  await p.goto(url); await p.keyboard.press('Control+,'); await p.click('.sheet nav button:has-text("Local AI")'); await p.waitForSelector(row); await shot('l1-models');
+  await p.goto(url); await p.keyboard.press('Control+,'); await p.click('.sheet nav button:has-text("Models")'); await p.waitForSelector(row); await shot('l1-models');
   if (!go) {
     await p.click(row + ' .btn'); await p.waitForSelector('text=/Downloading the engine/', { timeout: 20000 }); await p.waitForSelector('text=/Downloading the model, \\d+ of 45 MB/', { timeout: 90000 }); await shot('l2-download'); ok('real engine downloaded from its own address, then the model');
     await p.click(row + ' .btn:has-text("Cancel")'); await p.waitForSelector(row + ' .btn:has-text("Download")'); await p.waitForTimeout(300); await p.click(row + ' .btn'); await p.waitForSelector(row + ':has-text("In use")', { timeout: 30000 }); assert.ok(+fs.readFileSync(tmp + '/from', 'utf8').trim().split('\n').pop() > 0); ok('stopped, then continued from where it was, and checked');
